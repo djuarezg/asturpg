@@ -157,7 +157,7 @@ export class Hud {
     this.player = [tx, ty, angle];
     const ctx = this.mini.getContext('2d')!;
     const S = 150;
-    const span = 75; // tiles across
+    const span = 100; // tiles across
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#22526f';
     ctx.fillRect(0, 0, S, S);

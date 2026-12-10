@@ -1,5 +1,5 @@
 import { C } from '../engine/palette';
-import { hash, mulberry32, valueNoise } from '../engine/rng';
+import { dithered, hash, mulberry32, valueNoise } from '../engine/rng';
 import { VoxelModel } from '../engine/voxel';
 
 /** Ground tiles: 32×32 px, one slice, seamless. */
@@ -11,63 +11,115 @@ function flat(fn: (x: number, y: number) => number, size = TILE): VoxelModel {
   return m;
 }
 
-const ramp = (r: number[], t: number) => r[Math.max(0, Math.min(r.length - 1, Math.floor(t * r.length)))];
+
+/** Soft two-scale noise, tileable over one tile. */
+/**
+ * Stamps small hand-drawn glyphs on a jittered grid: one candidate per cell, kept with
+ * probability `p`. Glyph rows are strings; '.' is transparent, digits index `colors`.
+ */
+function stamp(m: VoxelModel, seed: number, cell: number, p: number, glyphs: string[][], colors: number[], ok?: (x: number, y: number) => boolean): void {
+  for (let cy = 0; cy < TILE; cy += cell)
+    for (let cx = 0; cx < TILE; cx += cell) {
+      if (hash(cx, cy, seed, 1) > p) continue;
+      const g = glyphs[Math.floor(hash(cx, cy, seed, 2) * glyphs.length)];
+      const ox = cx + Math.floor(hash(cx, cy, seed, 3) * (cell - 2));
+      const oy = cy + Math.floor(hash(cx, cy, seed, 4) * (cell - 2));
+      if (ok && !ok(ox, oy)) continue;
+      g.forEach((row, gy) =>
+        [...row].forEach((ch, gx) => {
+          if (ch === '.') return;
+          m.set((ox + gx) % TILE, (oy + gy) % TILE, 0, colors[Number(ch)]);
+        }),
+      );
+    }
+}
+
+const BLADES = [
+  ['0.0', '.1.'],
+  ['.0.', '010', '.1.'],
+  ['0..', '10.', '.1.'],
+  ['..0', '.01', '.1.'],
+];
+
+/** Irregular clumps: lighter (index 0) and darker (index 1) patches a few pixels across. */
+const CLUMPS = [
+  ['.00.', '0000', '.00.'],
+  ['00..', '0000', '.000'],
+  ['.000.', '00000', '..00.'],
+  ['.11', '111', '11.'],
+  ['11..', '.111'],
+];
 
 export function grassTile(seed: number, lush = false): VoxelModel {
-  return flat((x, y) => {
-    const n = valueNoise(x, y, 16, TILE, 11) * 0.55 + valueNoise(x, y, 4, TILE, seed) * 0.3 + hash(x, y, seed) * 0.15;
-    if (hash(x, y, seed, 7) > (lush ? 0.99 : 0.9993)) return [C.FL_Y, C.FL_W, C.FL_P, C.FL_B][Math.floor(hash(x, y, seed, 8) * 4)];
-    // short grass strokes: a lighter pixel above a darker one
-    if (hash(x, y, seed, 9) > 0.93) return C.G4;
-    if (hash(x, y - 1, seed, 9) > 0.93) return C.G1;
-    return ramp(lush ? [C.G1, C.G2, C.G3, C.G3, C.G4] : [C.G1, C.G2, C.G2, C.G3], n);
-  });
+  const [lo, mid, hi, tip] = lush ? [C.G2, C.G3, C.G4, C.G4] : [C.G1, C.G2, C.G3, C.G3];
+  const m = flat(() => mid);
+  stamp(m, seed + 5, 8, 0.7, CLUMPS, [hi, lo]);
+  stamp(m, seed, 5, 0.6, BLADES, [tip, lo]);
+  if (lush) stamp(m, seed + 50, 11, 0.12, [['.0.', '010', '.0.']], [C.FL_W, C.FL_Y]);
+  return m;
 }
 
 export function forestTile(seed: number): VoxelModel {
-  return flat((x, y) => {
-    const n = valueNoise(x, y, 8, TILE, 13) * 0.6 + hash(x, y, seed) * 0.4;
-    if (hash(x, y, seed, 3) > 0.97) return C.A1; // fallen leaves
-    if (hash(x, y, seed, 4) > 0.975) return C.D2;
-    return ramp([C.L0, C.G0, C.G1, C.G1, C.G2], n);
-  });
+  const m = flat(() => C.G0);
+  stamp(m, seed + 5, 8, 0.7, CLUMPS, [C.G1, C.L0]);
+  stamp(m, seed, 7, 0.35, [['01'], ['0', '1'], ['.0', '01']], [C.A1, C.A0]); // fallen leaves
+  stamp(m, seed + 9, 10, 0.25, [['001'], ['1..', '.00']], [C.B2, C.B1]); // twigs
+  stamp(m, seed + 3, 6, 0.4, BLADES, [C.G2, C.L0]);
+  return m;
 }
 
 export function sandTile(seed: number): VoxelModel {
-  return flat((x, y) => {
-    const ripple = Math.sin((y + valueNoise(x, y, 16, TILE, 21) * 8) * 0.8) > 0.75;
-    const n = valueNoise(x, y, 8, TILE, 22) * 0.5 + hash(x, y, seed) * 0.5;
-    if (hash(x, y, seed, 5) > 0.995) return C.FL_W; // shell
-    if (ripple) return C.S1;
-    return ramp([C.S1, C.S2, C.S2, C.S3], n);
+  const m = flat((x, y) => {
+    const ripple = Math.sin((y + valueNoise(x, y, 16, TILE, 21) * 8) * 0.8);
+    if (ripple > 0.82) return C.S1;
+    if (ripple > 0.6) return C.S3;
+    return C.S2;
   });
+  stamp(m, seed, 16, 0.25, [['01', '1.'], ['.0.', '010']], [C.FL_W, C.S1]); // shells
+  return m;
 }
 
+const PEBBLES = [['01', '12'], ['.01', '012', '.2.'], ['01']];
+
 export function dirtTile(seed: number): VoxelModel {
-  return flat((x, y) => {
-    const n = valueNoise(x, y, 8, TILE, 31) * 0.6 + hash(x, y, seed) * 0.4;
-    if (hash(x, y, seed, 3) > 0.98) return C.K3;
-    if (hash(x, y, seed, 4) > 0.985) return C.G2;
-    return ramp([C.D0, C.D1, C.D1, C.D2, C.D3], n);
-  });
+  const m = flat(() => C.D2);
+  stamp(m, seed + 5, 8, 0.6, CLUMPS, [C.D3, C.D1]);
+  stamp(m, seed, 8, 0.45, PEBBLES, [C.K4, C.K3, C.K1]);
+  return m;
 }
 
 export function rockTile(seed: number): VoxelModel {
   return flat((x, y) => {
-    const n = valueNoise(x, y, 8, TILE, 41) * 0.7 + hash(x, y, seed) * 0.3;
+    const n = valueNoise(x, y, 8, TILE, 41) * 0.7 + valueNoise(x, y, 4, TILE, seed) * 0.3;
     const crack = Math.abs(valueNoise(x, y, 16, TILE, 42) - 0.5) < 0.03;
     if (crack) return C.K0;
-    return ramp([C.K1, C.K2, C.T1, C.K3], n);
+    return dithered([C.K1, C.K2, C.T1, C.K3], n, x, y);
   });
 }
 
 export function waterTile(seed: number, deep = false): VoxelModel {
-  return flat((x, y) => {
-    const n = valueNoise(x, y, 16, TILE, 51) * 0.7 + valueNoise(x, y, 4, TILE, seed) * 0.3;
-    const wave = valueNoise(x, y * 3, 16, TILE * 3, seed);
-    if (wave > 0.8 && hash(x, y, seed) > 0.35) return deep ? C.WA2 : C.WA3;
-    return deep ? ramp([C.WA0, C.WA0, C.WA1], n) : ramp([C.WA0, C.WA1, C.WA1, C.WA2], n);
-  });
+  const m = flat(() => (deep ? C.WA0 : C.WA1));
+  stamp(m, seed + 5, 10, 0.35, CLUMPS.slice(0, 3), deep ? [C.WA1, C.WA0] : [C.WA2, C.WA0]);
+  // wavelets: short bright dashes with a darker trough under them
+  stamp(m, seed, 8, deep ? 0.35 : 0.55, [['00', '..1'], ['000', '.11'], ['.00', '1..']], deep ? [C.WA2, C.WA0] : [C.WA3, C.WA1]);
+  return m;
+}
+
+/**
+ * Corner fillet: the part of a tile's +x,+y corner outside a quarter circle. Laid over
+ * the step corners of tile staircases, it rounds them off so paths, roads and shores
+ * read as organic curves instead of hard steps.
+ */
+export function cornerPiece(tile: VoxelModel, ragged: boolean, seed: number): VoxelModel {
+  const m = new VoxelModel(TILE, TILE, 1);
+  const r = 15;
+  const c = TILE - r;
+  for (let y = c; y < TILE; y++)
+    for (let x = c; x < TILE; x++) {
+      const jitter = ragged ? valueNoise(x + y, 0, 4, TILE * 2, seed) * 2.5 - 1.2 : 0;
+      if (Math.hypot(x + 0.5 - c, y + 0.5 - c) > r + jitter) m.set(x, y, 0, tile.get(x, y, 0));
+    }
+  return m;
 }
 
 /** Cobblestones in courses of irregular rounded stones. */
@@ -119,8 +171,10 @@ export function plazaTile(seed: number): VoxelModel {
     const tone = hash(bx, by, seed);
     const base = tone < 0.33 ? C.T2 : tone < 0.66 ? C.T3 : C.K3;
     if (lx === 0 || ly === 0) return base === C.T2 ? C.T3 : C.K4;
-    if (hash(x, y, seed) > 0.93) return C.T1;
-    return base;
+    if (lx === 14 || ly === 14) return base === C.K3 ? C.K2 : C.T1; // bevel shadow
+    // a hairline crack in some stones
+    const crack = hash(bx, by, seed, 2) > 0.7 && Math.abs(lx - 3 - Math.floor(ly * 0.6 + hash(bx, by, seed, 3) * 6)) < 1 && ly > 3 && ly < 11;
+    return crack ? C.T1 : base;
   });
 }
 
@@ -144,7 +198,7 @@ export function grassEdge(seed: number): VoxelModel {
   const m = new VoxelModel(TILE, 8, 1);
   for (let x = 0; x < TILE; x++) {
     const len = 1 + Math.floor(valueNoise(x, 0, 4, TILE, seed) * 5 + hash(x, seed) * 2);
-    for (let y = 0; y < len; y++) m.set(x, y, 0, y === len - 1 ? C.G1 : hash(x, y, seed) > 0.5 ? C.G2 : C.G3);
+    for (let y = 0; y < len; y++) m.set(x, y, 0, y === len - 1 ? C.G1 : y === len - 2 ? C.G2 : C.G3);
   }
   return m;
 }
@@ -154,7 +208,7 @@ export function foamEdge(seed: number): VoxelModel {
   for (let x = 0; x < TILE; x++) {
     const len = 2 + Math.floor(valueNoise(x, 0, 8, TILE, seed) * 6);
     for (let y = 0; y < len; y++) {
-      const c = y < len - 2 ? C.FOAM : hash(x, y, seed) > 0.5 ? C.WA3 : -1;
+      const c = y < len - 2 ? C.FOAM : (x + y) % 2 === 0 ? C.WA3 : -1;
       if (c >= 0) m.set(x, y, 0, c);
     }
   }

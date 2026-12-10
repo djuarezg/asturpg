@@ -1,5 +1,5 @@
 import { C } from '../engine/palette';
-import { hash, mulberry32 } from '../engine/rng';
+import { bayer, dithered, hash, mulberry32 } from '../engine/rng';
 import { VoxelModel } from '../engine/voxel';
 
 /**
@@ -24,17 +24,19 @@ function cluster(m: VoxelModel, cx: number, cy: number, cz: number, rx: number, 
       const ny = (y + 0.5 - cy) / ry;
       const nz = (z + 0.5 - cz) / rz;
       if (accent && hash(x, y, z, seed + 5) < accent.chance && nz > -0.3) return accent.color;
-      let l = 0.5 + nz * 0.42 + nx * 0.16 + ny * 0.1;
-      l += (hash(x, y, z, seed) - 0.5) * 0.18;
-      return ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor(l * ramp.length)))];
+      const l = 0.5 + nz * 0.42 + nx * 0.16 + ny * 0.1;
+      return dithered(ramp, l, x + y, z);
     },
     (x, y, z) => hash(x, y, z, seed + 9),
   );
 }
 
 const barkPaint = (seed: number, dark = C.B1, mid = C.B2, light = C.B3) => (x: number, y: number, z: number) => {
-  const r = hash(x + y * 3, Math.floor(z / 3), seed);
-  return r > 0.75 ? dark : r < 0.2 ? light : mid;
+  // vertical grooves that wander a little, with knots here and there
+  const groove = (x + y * 3 + Math.floor(z / 7 + hash(x + y, seed) * 2)) % 4;
+  if (groove === 0) return dark;
+  if (groove === 2 && hash(x + y * 3, Math.floor(z / 4), seed) > 0.6) return light;
+  return mid;
 };
 
 function trunk(m: VoxelModel, cx: number, cy: number, r0: number, r1: number, height: number, paint: (x: number, y: number, z: number) => number, lean: [number, number] = [0, 0]): void {
@@ -136,8 +138,8 @@ export function makePine(seed: number): VoxelModel {
           if (zz < 0) continue;
           const shell = d > rr - 3 || z > 11;
           if (!shell && z > 0) continue;
-          const l = 0.3 + z / 20 + (x - c) / (4 * r) + (hash(x, y, z, seed) - 0.5) * 0.3;
-          m.set(x, y, Math.round(zz), R.pine[Math.max(0, Math.min(3, Math.floor(l * 4)))]);
+          const l = 0.3 + z / 20 + (x - c) / (4 * r);
+          m.set(x, y, Math.round(zz), dithered(R.pine, l, x + y, Math.round(zz)));
         }
     }
     if (rnd() > 0.6) m.set(Math.round(c + r * 0.7), c, base + 2, C.B2); // pine cone
@@ -166,15 +168,15 @@ export function makeBirch(seed: number): VoxelModel {
 }
 
 /** Ciprés (cypress): a dark flame-shaped column. */
-export function makeCypress(seed: number): VoxelModel {
+export function makeCypress(_seed: number): VoxelModel {
   const m = new VoxelModel(26, 26, 88);
   m.box(12, 12, 0, 13, 13, 6, C.B1);
   for (let z = 4; z < 86; z++) {
     const t = (z - 4) / 82;
     const r = 9.5 * Math.sin(Math.PI * Math.pow(t, 0.75)) + 0.5;
     m.cylinder(13 + Math.sin(z / 9) * 0.7, 13, r, z, z, (x, y, zz) => {
-      const l = 0.35 + (x - 13) / 30 + t * 0.4 + (hash(x, y, zz, seed) - 0.5) * 0.35;
-      return R.oak[Math.max(0, Math.min(3, Math.floor(l * 4)))];
+      const l = 0.35 + (x - 13) / 30 + t * 0.4;
+      return dithered(R.oak.slice(0, 4), l, x + y, zz);
     });
   }
   return m;
@@ -295,10 +297,10 @@ export function makeRock(seed: number): VoxelModel {
   const rnd = mulberry32(seed);
   const m = new VoxelModel(26, 22, 14);
   m.ellipsoid(13, 11, 2, 11, 9, 10, (x, y, z) => {
-    const l = 0.4 + z / 18 + (hash(x, y, z, seed) - 0.5) * 0.3;
-    return l > 0.8 ? C.K4 : l > 0.6 ? C.K3 : l > 0.4 ? C.K2 : C.K1;
+    const l = 0.2 + z / 14;
+    return dithered([C.K1, C.K2, C.K3, C.K4], l, x + y, z);
   }, (x, y, z) => hash(x, y, z, seed));
-  if (rnd() > 0.4) m.ellipsoid(10, 9, 9, 5, 4, 2, (x, y, z) => (hash(x, y, z) > 0.4 ? C.G3 : C.G2)); // moss
+  if (rnd() > 0.4) m.ellipsoid(10, 9, 9, 5, 4, 2, (x, y, z) => (bayer(x + y, z) > 0.4 ? C.G3 : C.G2)); // moss
   return m;
 }
 

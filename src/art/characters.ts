@@ -1,5 +1,5 @@
 import { C } from '../engine/palette';
-import { hash } from '../engine/rng';
+import { bayer, hash } from '../engine/rng';
 import { bake, type Part, type Pose, type Vec3 } from '../engine/rig';
 import { VoxelModel } from '../engine/voxel';
 
@@ -53,6 +53,7 @@ export interface Look {
   dressDark?: number;
   cuff?: number;
   lacing?: boolean;
+  idle?: 'guard' | 'clasped' | 'menace';
 }
 
 const smooth = (t: number) => {
@@ -100,7 +101,7 @@ function torso(look: Look): VoxelModel {
   const m = new VoxelModel(14, 10, 13);
   const cloth = (x: number, y: number, z: number) => {
     if (look.mail && (Math.abs(x + 0.5 - 7) > 3.6 || z > 9.5)) return mailPaint(x, y, z);
-    return hash(x, y, z, 3) > 0.92 ? look.torsoDark : look.torso;
+    return z < 2 && bayer(x, z) < 0.5 ? look.torsoDark : look.torso;
   };
   for (let z = 0; z <= 9; z++) {
     const t = smooth(z / 8);
@@ -189,7 +190,7 @@ function head(look: Look): VoxelModel {
   // hair: a shell slightly larger than the cranium, open at the face
   const h = look.hair;
   const faceOpen = (x: number, y: number, z: number) => y + 0.5 > cy + 1 && z < 9.6 && Math.abs(x + 0.5 - cx) < 5.2;
-  const strand = (x: number, y: number, z: number) => (hash(x, y, z, 9) > 0.8 ? look.hairDark ?? h : h);
+  const strand = (x: number, y: number, z: number) => ((x + y + Math.floor(z / 2)) % 3 === 0 ? look.hairDark ?? h : h); // locks
   m.ellipsoid(cx, cy - 0.2, 9.5, 6.4, 6.3, 5.8, (x, y, z) => (faceOpen(x, y, z) || z < 6 ? -1 : strand(x, y, z)));
   // fringe over the forehead
   for (let x = 4; x <= 11; x++) m.front(x, 10, h, 0, (x * 7) % 3 !== 0);
@@ -344,32 +345,62 @@ export function humanoidRig(name: string, look: Look): RigDef {
     const s = Math.sin(phase);
     const c = Math.cos(phase);
     return base({
-      pelvis: { t: [0, 0, -Math.abs(s) * 0.8] },
+      // hips swing with the leading leg, shoulders counter-rotate, the body bobs
+      pelvis: { t: [0, 0, -Math.abs(s) * 0.9 * run], r: [0, 0.04 * c, 0.12 * s * run] },
       legL: { r: [0.55 * s * run, 0, 0] },
-      shinL: { r: [-0.9 * Math.max(0, c) * run, 0, 0] },
+      shinL: { r: [-1.0 * Math.max(0, c) * run - 0.1, 0, 0] },
       legR: { r: [-0.55 * s * run, 0, 0] },
-      shinR: { r: [-0.9 * Math.max(0, -c) * run, 0, 0] },
-      armL: { r: [-0.45 * s * run, 0, -0.08] },
-      foreL: { r: [0.3 + 0.35 * Math.max(0, -s), 0, 0] },
-      armR: { r: [0.45 * s * run, 0, 0.08] },
-      foreR: { r: [0.35 + 0.35 * Math.max(0, s), 0, 0] },
-      torso: { r: [0.07, 0, 0.05 * s] },
-      head: { r: [-0.05, 0, -0.04 * s] },
-      cape: { r: [-0.3 - 0.12 * Math.abs(c), 0, 0] },
-      skirt: { r: [0, 0, 0.06 * s] },
+      shinR: { r: [-1.0 * Math.max(0, -c) * run - 0.1, 0, 0] },
+      torso: { r: [0.08 + 0.12 * (run - 1), -0.03 * c, -0.2 * s * run] },
+      head: { r: [-0.06 - 0.08 * (run - 1), 0, 0.1 * s * run] },
+      armL: { r: [-0.5 * s * run, 0, -0.1] },
+      foreL: { r: [0.35 + 0.5 * Math.max(0, -s) * run + 0.4 * (run - 1), 0, 0] },
+      armR: { r: [0.5 * s * run, 0, 0.1] },
+      foreR: { r: [0.4 + 0.5 * Math.max(0, s) * run + 0.4 * (run - 1), 0, 0] },
+      cape: { r: [-0.3 - 0.15 * Math.abs(c) - 0.3 * (run - 1), 0, 0.05 * s] },
+      skirt: { r: [0.04 * c, 0, 0.08 * s] },
     });
   };
 
+  /**
+   * Idle: weight on the left leg with the right knee relaxed, slow breathing, a little
+   * sway and a glance around. Each character type has its own way of standing.
+   */
+  const idle = (phase: number): Pose => {
+    const b = Math.sin(phase); // breath
+    const look2 = Math.sin(phase + 1.2); // glance
+    const stand: Pose = {
+      pelvis: { t: [0.7, 0, -0.3 + 0.15 * b], r: [0, 0.07, 0.1] },
+      legL: { r: [0.02, -0.07, -0.02] },
+      shinL: { r: [-0.04, 0, 0] },
+      legR: { r: [0.18, -0.07, 0.08] },
+      shinR: { r: [-0.38, 0, 0] },
+      torso: { r: [0.01 - 0.03 * b, -0.09, -0.08] },
+      head: { r: [-0.05 + 0.03 * b, 0.05, 0.16 * look2] },
+      armL: { r: [0.04 + 0.02 * b, 0, -0.16 - 0.03 * b] },
+      foreL: { r: [0.3, 0, 0] },
+      armR: { r: [0.1 + 0.02 * b, 0, 0.14 + 0.03 * b] },
+      foreR: { r: [0.4, 0, 0] },
+      cape: { r: [-0.06 - 0.04 * b, 0, 0.03 * look2] },
+      skirt: { r: [0, 0.04, 0] },
+    };
+    switch (look.idle) {
+      case 'guard': // sword lowered and ready, shield across the body
+        return base({ ...stand, armL: { r: [0.45 + 0.02 * b, 0, -0.2] }, foreL: { r: [1.0, 0, 0.3] }, armR: { r: [0.3 + 0.03 * b, 0, 0.18] }, foreR: { r: [0.6, 0, 0] }, weapon: { r: [rest + 0.5, 0, 0] } });
+      case 'clasped': // hands folded in front of the apron
+        return base({ ...stand, armL: { r: [0.28 + 0.02 * b, 0, 0.22] }, foreL: { r: [1.25, 0, 0.5] }, armR: { r: [0.28 + 0.02 * b, 0, -0.22] }, foreR: { r: [1.25, 0, -0.5] } });
+      case 'menace': // leaning in, axe held across
+        return base({ ...stand, torso: { r: [0.14 - 0.03 * b, -0.05, -0.15] }, head: { r: [-0.2, 0, 0.1 * look2] }, armR: { r: [0.7 + 0.04 * b, 0, 0.35] }, foreR: { r: [1.0, 0, -0.4] }, armL: { r: [0.5, 0, -0.25] }, foreL: { r: [1.1, 0, 0.5] } });
+      default:
+        return base(stand);
+    }
+  };
+
+  const cycle = (n: number, f: (ph: number) => Pose) => Array.from({ length: n }, (_, i) => f((i / n) * PI * 2));
   const anims: Record<string, Anim> = {
-    idle: {
-      fps: 2,
-      loop: true,
-      frames: [
-        base({ armL: { r: [0, 0, -0.07] }, armR: { r: [0.08, 0, 0.07] }, cape: { r: [-0.05, 0, 0] } }),
-        base({ armL: { r: [0.04, 0, -0.1] }, armR: { r: [0.12, 0, 0.1] }, head: { r: [-0.07, 0, 0.04] }, torso: { r: [-0.02, 0, 0] }, cape: { r: [-0.1, 0, 0] } }),
-      ],
-    },
-    walk: { fps: 9, loop: true, frames: [0, 1, 2, 3].map((i) => walk((i * PI) / 2 + PI / 4)) },
+    idle: { fps: 5, loop: true, frames: cycle(8, idle) },
+    walk: { fps: 12, loop: true, frames: cycle(8, (ph) => walk(ph)) },
+    run: { fps: 15, loop: true, frames: cycle(8, (ph) => walk(ph, 1.45)) },
   };
   if (look.weapon) {
     const sweep = look.weapon === 'sword';
@@ -444,6 +475,7 @@ export const HERO_LOOK: Look = {
   cape: [C.CR0, C.CR1],
   weapon: 'sword',
   shield: true,
+  idle: 'guard',
 };
 
 export const BANDIT_LOOK: Look = {
@@ -461,6 +493,7 @@ export const BANDIT_LOOK: Look = {
   belt: C.EYE_D,
   weapon: 'axe',
   mask: true,
+  idle: 'menace',
 };
 
 export const VILLAGER_M: Look = {
@@ -499,6 +532,7 @@ export const VILLAGER_F: Look = {
   belt: C.LE1,
   dress: C.CR1,
   apron: true,
+  idle: 'clasped',
 };
 
 // ---------------------------------------------------------------------------
@@ -583,8 +617,26 @@ export function trasguRig(): RigDef {
     grid: [48, 46, 40],
     parts,
     anims: {
-      idle: { fps: 3, loop: true, frames: [walk(0), { ...walk(0), head: { r: [-hunch, 0, 0.2] } }] },
-      walk: { fps: 12, loop: true, frames: [0, 1, 2, 3].map((i) => walk((i * PI) / 2 + PI / 4)) },
+      idle: {
+        fps: 6,
+        loop: true,
+        frames: Array.from({ length: 6 }, (_, i) => {
+          const ph = (i / 6) * PI * 2;
+          const b = Math.sin(ph);
+          // a restless bounce from foot to foot, head cocked, club tapping
+          return {
+            pelvis: { t: [0.6 * b, 0, -0.4 + 0.5 * Math.abs(b)], r: [0, 0.08 * b, 0] },
+            torso: { r: [hunch, -0.06 * b, 0.08 * b] },
+            legL: { r: [0.15 * Math.max(0, b), 0, 0] },
+            legR: { r: [0.15 * Math.max(0, -b), 0, 0] },
+            head: { r: [-hunch + 0.05 * Math.cos(ph), 0.18 * Math.sin(ph * 0.5 + 0.5), 0.25 * Math.sin(ph + 1)] },
+            armL: { r: [0.3, 0, -0.3 - 0.1 * b] },
+            armR: { r: [0.5 + 0.25 * Math.max(0, Math.cos(ph)), 0, 0.2] },
+            weapon: { r: [-1.2, 0, 0] },
+          } as Pose;
+        }),
+      },
+      walk: { fps: 14, loop: true, frames: Array.from({ length: 6 }, (_, i) => walk((i / 6) * PI * 2)) },
       attack: {
         fps: 10,
         loop: false,
@@ -671,8 +723,24 @@ function quadRig(name: string, q: QuadLook, grid: [number, number, number], heig
     grid,
     parts,
     anims: {
-      idle: { fps: 2, loop: true, frames: [run(0, 0), { ...run(0, 0), head: { r: [0.15, 0, 0.15] }, tail: { r: [0.3, 0, -0.3] } }] },
-      walk: { fps: 11, loop: true, frames: [0, 1, 2, 3].map((i) => run((i * PI) / 2)) },
+      idle: {
+        fps: 5,
+        loop: true,
+        frames: Array.from({ length: 8 }, (_, i) => {
+          const ph = (i / 8) * PI * 2;
+          const p = run(0, 0);
+          // breathing, a slow look around, an idle tail
+          return {
+            ...p,
+            body: { t: [0, 0, 0.35 * Math.sin(ph)], r: [0.03 * Math.sin(ph), 0, 0] },
+            head: { r: [0.12 + 0.08 * Math.sin(ph + 2), 0, 0.3 * Math.sin(ph)] },
+            tail: { r: [0.45, 0, 0.35 * Math.sin(ph * 2)] },
+            legFL: { r: [0.05, 0, 0] },
+            legBR: { r: [-0.08, 0, 0] },
+          } as Pose;
+        }),
+      },
+      walk: { fps: 14, loop: true, frames: Array.from({ length: 6 }, (_, i) => run((i / 6) * PI * 2)) },
       attack: {
         fps: 8,
         loop: false,

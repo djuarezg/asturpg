@@ -27,6 +27,9 @@ const mLat = 111132;
 const W = Math.ceil(((E - Wd) * mLon) / METRES_PER_TILE);
 const H = Math.ceil(((N - S) * mLat) / METRES_PER_TILE);
 console.log(`grid ${W}×${H} tiles at ${METRES_PER_TILE} m`);
+/** Lengths below were tuned at 4 m per tile; K converts them, K² converts per-tile rates. */
+const K = 4 / METRES_PER_TILE;
+const AREA = 1 / (K * K);
 
 type Pt = [number, number];
 const proj = (p: LatLon): Pt => [((p.lon - Wd) * mLon) / METRES_PER_TILE, ((N - p.lat) * mLat) / METRES_PER_TILE];
@@ -176,7 +179,8 @@ for (const el of roads) {
   }
   if (t.footway === 'sidewalk' || t.footway === 'crossing') continue;
   const narrow = width < 1.5;
-  strokeLine(line(el.geometry), width / 2, (x, y) => {
+  // at least 1.6 tiles wide, so diagonal paths stay connected instead of zigzagging
+  strokeLine(line(el.geometry), Math.max(1.6, width * K) / 2, (x, y) => {
     const cur = ground[idx(x, y)];
     if (cur === GROUND.PLAZA && g !== GROUND.PLAZA) return;
     // narrow paths through green areas are trodden earth, not paving
@@ -191,7 +195,7 @@ for (const el of elements) {
   if ((t.natural === 'water' || t.waterway === 'riverbank' || t.landuse === 'basin' || t.leisure === 'swimming_pool') && isArea(el))
     fillPolygon(rings(el), (x, y) => (ground[idx(x, y)] = GROUND.WATER));
   if (el.type === 'way' && (t.waterway === 'river' || t.waterway === 'stream' || t.waterway === 'canal'))
-    strokeLine(line(el.geometry), t.waterway === 'river' ? 2.5 : 0.8, (x, y) => (ground[idx(x, y)] = GROUND.WATER));
+    strokeLine(line(el.geometry), (t.waterway === 'river' ? 2.5 : 0.8) * K, (x, y) => (ground[idx(x, y)] = GROUND.WATER));
 }
 
 // Coastline: land is on the left of the way. Rasterise it as a barrier, seed the sea from
@@ -292,7 +296,7 @@ for (const el of elements) {
   const g = t.man_made === 'pier' ? GROUND.PIER : GROUND.ROCK;
   if (isArea(el) && t.man_made !== 'pier') fillPolygon(rings(el), (x, y) => (ground[idx(x, y)] = g));
   else if (isArea(el)) fillPolygon(rings(el), (x, y) => (ground[idx(x, y)] = g));
-  else strokeLine(line(el.geometry), t.man_made === 'pier' ? 0.9 : 1.4, (x, y) => (ground[idx(x, y)] = g));
+  else strokeLine(line(el.geometry), (t.man_made === 'pier' ? 0.9 : 1.4) * K, (x, y) => (ground[idx(x, y)] = g));
 }
 // deep water: sea tiles far from any land
 const distLand = new Float32Array(W * H).fill(1e9);
@@ -315,7 +319,7 @@ const distLand = new Float32Array(W * H).fill(1e9);
       }
     }
   }
-  for (let i = 0; i < W * H; i++) if (ground[i] === GROUND.WATER && distLand[i] > 6) ground[i] = GROUND.DEEP;
+  for (let i = 0; i < W * H; i++) if (ground[i] === GROUND.WATER && distLand[i] > 6 * K) ground[i] = GROUND.DEEP;
 }
 
 // 4. Buildings ---------------------------------------------------------------------------
@@ -373,15 +377,15 @@ for (const el of elements) {
   } else if (['industrial', 'warehouse', 'garage', 'garages', 'shed', 'hut', 'barn', 'service', 'kiosk'].includes(t.building)) {
     style = STYLE.SHED;
     storeys = 1;
-  } else if (Math.hypot(cx - cimavilla[0], cy - cimavilla[1]) < 70) {
+  } else if (Math.hypot(cx - cimavilla[0], cy - cimavilla[1]) < 70 * K) {
     style = STYLE.FISHER; // Cimavilla: colourful fishermen's houses
     plaster = 1 + Math.floor(hash(el.id + 11) * 4);
   }
-  if (tiles.length > 900) storeys = Math.min(storeys, 2);
+  if (tiles.length > 900 * K * K) storeys = Math.min(storeys, 2);
   buildings.push([storeys, style, plaster, roof, trim]);
   const id = buildings.length;
   for (const i of tiles) bid[i] = id;
-  if (name && (style === STYLE.CHURCH || style === STYLE.STONE || style === STYLE.LANDMARK || t.tourism || t.amenity === 'townhall')) pois.push([cx, cy, name, 8]);
+  if (name && (style === STYLE.CHURCH || style === STYLE.STONE || style === STYLE.LANDMARK || t.tourism || t.amenity === 'townhall')) pois.push([cx, cy, name, 8 * K]);
 }
 console.log(`buildings: ${buildings.length} (skipped ${skipped} tiny)`);
 
@@ -430,16 +434,16 @@ for (const el of elements) {
     const s = speciesFromTags(t, hash(el.id));
     for (let i = 0; i < pts.length - 1; i++) {
       const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-      for (let d = 0; d < l; d += 2.5) addTree(pts[i][0] + ((pts[i + 1][0] - pts[i][0]) * d) / l, pts[i][1] + ((pts[i + 1][1] - pts[i][1]) * d) / l, s);
+      for (let d = 0; d < l; d += 2.5 * K) addTree(pts[i][0] + ((pts[i + 1][0] - pts[i][0]) * d) / l, pts[i][1] + ((pts[i + 1][1] - pts[i][1]) * d) / l, s);
     }
   }
 }
 const ZONE_TREES: Record<number, [number, string[]]> = {
-  [ZONE.WOOD]: [0.22, ['oak', 'oak', 'chestnut', 'pine', 'birch', 'beech']],
-  [ZONE.PARK]: [0.05, ['oak', 'beech', 'palm', 'cypress', 'maple', 'birch', 'chestnut']],
-  [ZONE.GARDEN]: [0.025, ['apple', 'cypress', 'maple', 'palm', 'birch']],
-  [ZONE.SCRUB]: [0.05, ['pine', 'oak']],
-  [ZONE.WASTE]: [0.01, ['birch', 'pine']],
+  [ZONE.WOOD]: [0.22 * AREA, ['oak', 'oak', 'chestnut', 'pine', 'birch', 'beech']],
+  [ZONE.PARK]: [0.05 * AREA, ['oak', 'beech', 'palm', 'cypress', 'maple', 'birch', 'chestnut']],
+  [ZONE.GARDEN]: [0.025 * AREA, ['apple', 'cypress', 'maple', 'palm', 'birch']],
+  [ZONE.SCRUB]: [0.05 * AREA, ['pine', 'oak']],
+  [ZONE.WASTE]: [0.01 * AREA, ['birch', 'pine']],
 };
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
@@ -450,7 +454,7 @@ for (let y = 0; y < H; y++)
   }
 // Open grass far from the city gets the odd tree too.
 for (let y = 0; y < H; y++)
-  for (let x = 0; x < W; x++) if (ground[idx(x, y)] === GROUND.GRASS && !zone[idx(x, y)] && hash(idx(x, y) * 13) < 0.012) addTree(x + 0.5, y + 0.5, sp(['oak', 'chestnut', 'apple', 'birch'][Math.floor(hash(idx(x, y) * 3) * 4)]));
+  for (let x = 0; x < W; x++) if (ground[idx(x, y)] === GROUND.GRASS && !zone[idx(x, y)] && hash(idx(x, y) * 13) < 0.012 * AREA) addTree(x + 0.5, y + 0.5, sp(['oak', 'chestnut', 'apple', 'birch'][Math.floor(hash(idx(x, y) * 3) * 4)]));
 console.log(`trees: ${trees.length}`);
 
 // 6. Named places, plazas, props and spawns ----------------------------------------------------
@@ -475,7 +479,7 @@ for (const el of elements) {
 }
 for (const [name, cs] of Object.entries(named)) {
   const c = cs[0];
-  pois.push([c[0], c[1], name, 14]);
+  pois.push([c[0], c[1], name, 14 * K]);
 }
 
 // Districts (approximate centres) so the HUD always has a place name.
@@ -491,7 +495,7 @@ const DISTRICTS: [string, number, number][] = [
 ];
 for (const [n, lat, lon] of DISTRICTS) {
   const [x, y] = proj({ lat, lon });
-  pois.push([x, y, n, 60]);
+  pois.push([x, y, n, 60 * K]);
 }
 
 // Wells and stalls in plazas, boats on the beach, lamps along wide streets.
@@ -523,9 +527,9 @@ for (const i of plazaCells) {
   const x = i % W;
   const y = (i / W) | 0;
   const r = hash(i * 17 + 3);
-  if (r < 0.006 && free(x, y, 1)) place(x, y, 'stall', Math.floor(hash(i) * 4) * (Math.PI / 2), 1);
-  else if (r < 0.012 && free(x, y, 0)) place(x, y, hash(i + 1) > 0.5 ? 'bench' : 'barrels', hash(i + 2) * 6.28, 0);
-  else if (r < 0.016 && free(x, y, 0)) place(x, y, 'lamp', 0, 0);
+  if (r < 0.006 * AREA && free(x, y, 1)) place(x, y, 'stall', Math.floor(hash(i) * 4) * (Math.PI / 2), 1);
+  else if (r < 0.012 * AREA && free(x, y, 0)) place(x, y, hash(i + 1) > 0.5 ? 'bench' : 'barrels', hash(i + 2) * 6.28, 0);
+  else if (r < 0.016 * AREA && free(x, y, 0)) place(x, y, 'lamp', 0, 0);
 }
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
@@ -533,15 +537,15 @@ for (let y = 0; y < H; y++)
     const g = ground[i];
     if (g === GROUND.SAND) {
       const nearSea = [[0, -2], [0, -3], [-2, 0], [2, 0], [0, 2]].some(([dx, dy]) => inside(x + dx, y + dy) && ground[idx(x + dx, y + dy)] === GROUND.WATER);
-      if (nearSea && hash(i * 5) < 0.02 && free(x, y, 1)) place(x, y, `boat${Math.floor(hash(i) * 3)}`, hash(i * 3) * 6.28, 1);
-      if (hash(i * 11) < 0.0015) spawns.push([x + 0.5, y + 0.5, 'trasgu']);
-    } else if (g === GROUND.COBBLE && hash(i * 7) < 0.004 && free(x, y, 0)) {
+      if (nearSea && hash(i * 5) < 0.02 * AREA && free(x, y, 1)) place(x, y, `boat${Math.floor(hash(i) * 3)}`, hash(i * 3) * 6.28, 1);
+      if (hash(i * 11) < 0.0015 * AREA) spawns.push([x + 0.5, y + 0.5, 'trasgu']);
+    } else if (g === GROUND.COBBLE && hash(i * 7) < 0.004 * AREA && free(x, y, 0)) {
       const nearBuilding = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inside(x + dx, y + dy) && bid[idx(x + dx, y + dy)]);
       if (nearBuilding) place(x, y, hash(i) > 0.4 ? 'lamp' : 'cart', hash(i + 4) * 6.28, 0);
-    } else if ((g === GROUND.LUSH || g === GROUND.GRASS) && hash(i * 23) < 0.0008 && free(x, y, 1) && zone[i] === ZONE.GARDEN) {
+    } else if ((g === GROUND.LUSH || g === GROUND.GRASS) && hash(i * 23) < 0.0008 * AREA && free(x, y, 1) && zone[i] === ZONE.GARDEN) {
       place(x, y, 'horreo', Math.floor(hash(i) * 4) * (Math.PI / 2), 1);
-    } else if (zone[i] === ZONE.WOOD && hash(i * 29) < 0.004) spawns.push([x + 0.5, y + 0.5, hash(i) > 0.5 ? 'boar' : 'wolf']);
-    else if (zone[i] === ZONE.WASTE && hash(i * 31) < 0.003) spawns.push([x + 0.5, y + 0.5, 'bandit']);
+    } else if (zone[i] === ZONE.WOOD && hash(i * 29) < 0.004 * AREA) spawns.push([x + 0.5, y + 0.5, hash(i) > 0.5 ? 'boar' : 'wolf']);
+    else if (zone[i] === ZONE.WASTE && hash(i * 31) < 0.003 * AREA) spawns.push([x + 0.5, y + 0.5, 'bandit']);
   }
 
 // Start in the Plaza Mayor.
@@ -559,8 +563,8 @@ search: for (let r = 0; r < 20; r++)
     }
 // A first trasgu pack a short walk from the start, so the fight comes quickly.
 for (const [dx, dy] of [[14, 10], [-16, 12], [6, -20]]) {
-  const x = Math.floor(start[0] + dx);
-  const y = Math.floor(start[1] + dy);
+  const x = Math.floor(start[0] + dx * K);
+  const y = Math.floor(start[1] + dy * K);
   if (inside(x, y) && !bid[idx(x, y)]) spawns.push([x + 0.5, y + 0.5, 'trasgu']);
 }
 console.log(`props: ${props.length}, spawns: ${spawns.length}, pois: ${pois.length}`);

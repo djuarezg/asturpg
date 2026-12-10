@@ -31,7 +31,8 @@ async function start(): Promise<void> {
   await new Promise((r) => setTimeout(r, 0));
   const atlas = buildAtlas();
   const world = await worldP;
-  const renderer = new Renderer(canvas, atlas);
+  // about 480 low-res pixels tall: roomy enough to see streets and plazas around you
+  const renderer = new Renderer(canvas, atlas, 480);
   const input = new Input(canvas);
   const sfx = new Sfx();
   input.onGesture = () => sfx.unlock();

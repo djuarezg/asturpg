@@ -19,8 +19,8 @@ const ROLL_SPEED = 210;
 const ROLL_TIME = 0.34;
 const ATTACK_REACH = 34;
 const ATTACK_ARC = 1.25; // radians either side of facing
-const ACTIVE_RADIUS = 26 * TILE;
-const DESPAWN_RADIUS = 40 * TILE;
+const ACTIVE_RADIUS = 32 * TILE;
+const DESPAWN_RADIUS = 48 * TILE;
 
 type EnemyState = 'idle' | 'wander' | 'chase' | 'windup' | 'strike' | 'recover' | 'hurt' | 'dead';
 
@@ -365,8 +365,7 @@ export class Game {
       [p.x, p.y] = this.world.move(p.x, p.y, p.vx * dt, p.vy * dt, p.radius);
       const target = yawOf(mx, my);
       p.face = turn(p.face, target, dt * 14);
-      p.anim.play('walk');
-      if (this.input.running()) p.anim.t += dt * 0.5;
+      p.anim.play(this.input.running() ? 'run' : 'walk');
     } else {
       p.vx = p.vy = 0;
       p.anim.play('idle');
@@ -526,7 +525,7 @@ export class Game {
       s.cooldown -= dt;
       if (s.alive > 0 || s.cooldown > 0) return;
       const d = Math.hypot(s.x - p.x, s.y - p.y);
-      if (d > ACTIVE_RADIUS || d < 7 * TILE) return;
+      if (d > ACTIVE_RADIUS || d < 17 * TILE) return; // appear off screen
       const n = s.kind === 'boar' ? 1 : s.kind === 'bandit' ? 2 : 2 + Math.floor(this.rand() * 2);
       for (let k = 0; k < n; k++) {
         const x = s.x + (this.rand() - 0.5) * 40;
@@ -648,11 +647,12 @@ export class Game {
     // keep a handful of villagers around the player on streets and plazas
     for (let i = this.villagers.length - 1; i >= 0; i--) {
       const v = this.villagers[i];
-      if (Math.hypot(v.x - p.x, v.y - p.y) > 24 * TILE) this.villagers.splice(i, 1);
+      if (Math.hypot(v.x - p.x, v.y - p.y) > 34 * TILE) this.villagers.splice(i, 1);
     }
-    if (this.villagers.length < 7 && this.rand() < dt * 2) {
+    for (let k = 0; k < 4; k++) if (this.villagers.length < 10 && this.rand() < dt * 2) {
       const a = this.rand() * Math.PI * 2;
-      const r = (10 + this.rand() * 10) * TILE;
+      // fill the streets around a fresh start, later spawn just off screen
+      const r = (this.villagers.length < 5 && this.view.time < 2 ? 4 + this.rand() * 20 : 18 + this.rand() * 12) * TILE;
       const tx = Math.floor((p.x + Math.cos(a) * r) / TILE);
       const ty = Math.floor((p.y + Math.sin(a) * r) / TILE);
       const g = this.world.groundAt(tx, ty);

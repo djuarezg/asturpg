@@ -73,9 +73,14 @@ void main() {
     o = vec4(0.98, 0.86, 0.5, 1.0); return;
   }
   vec4 p = texelFetch(u_pal, ivec2(int(idx), int(v_row)), 0);
-  float shade = t.g * 1.5;
   float flag = floor(p.a * 255.0 + 0.5);
-  vec3 c = p.rgb * shade;
+  // Cel shading: the baked light is snapped to a few bands, and the bands are hue
+  // shifted (cool violet shadows, warm highlights) the way pixel artists ramp colours.
+  float s = t.g * 1.5;
+  float band = s < 0.70 ? 0.66 : s < 0.88 ? 0.82 : s < 1.06 ? 1.0 : 1.12;
+  vec3 hue = band < 0.7 ? vec3(0.80, 0.82, 1.02) : band < 0.9 ? vec3(0.92, 0.93, 1.0) : band > 1.05 ? vec3(1.03, 1.0, 0.90) : vec3(1.0);
+  vec3 c = p.rgb * band * hue;
+  float shade = band;
   if (flag == 1.0) {
     // emissive: unaffected by night
   } else if (flag == 2.0) {
@@ -119,8 +124,20 @@ void main() {
   if (t.x >= int(u_res.x) || t.y < 0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
   vec3 c = texelFetch(u_color, t, 0).rgb;
   float d = dep(t);
-  float n = min(min(dep(t + ivec2(1, 0)), dep(t - ivec2(1, 0))), min(dep(t + ivec2(0, 1)), dep(t - ivec2(0, 1))));
-  if (d - n > 0.0009) c = mix(c, u_outline, 0.62);
+  // Selective outline: a background pixel next to something nearer takes a dark,
+  // slightly violet version of that nearer object's colour.
+  ivec2 nb[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+  float best = d;
+  ivec2 bt = t;
+  for (int i = 0; i < 4; i++) {
+    ivec2 q = clamp(t + nb[i], ivec2(0), ivec2(u_res) - 1);
+    float dq = dep(q);
+    if (dq < best) { best = dq; bt = q; }
+  }
+  if (d - best > 0.0009) {
+    vec3 oc = texelFetch(u_color, bt, 0).rgb;
+    c = mix(oc * vec3(0.30, 0.28, 0.40), u_outline, 0.25);
+  }
   vec2 uv = gl_FragCoord.xy / u_canvas - 0.5;
   c *= 1.0 - dot(uv, uv) * 0.38;
   c += u_shake * vec3(0.25, 0.0, 0.0) * (0.6 + dot(uv, uv) * 2.0);

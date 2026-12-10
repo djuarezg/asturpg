@@ -157,18 +157,42 @@ export class SliceAtlas {
   }
 }
 
-/** Baked light factor for one voxel: lit tops, darker covered sides, light from the south-east. */
+/**
+ * Baked light for one voxel. The surface normal is estimated from which of the 26
+ * neighbours are empty, then lit by a key light from above and the south-east. The
+ * shader snaps the result into cel-shaded bands. Flat one-slice models (ground) stay
+ * evenly lit so tiles never show seams.
+ */
+const LIGHT = (() => {
+  const l = [0.42, 0.34, 0.84];
+  const n = Math.hypot(...l);
+  return l.map((v) => v / n);
+})();
 export function shade(m: VoxelModel, x: number, y: number, z: number): number {
-  const top = !m.get(x, y, z + 1);
-  let f = top ? 1.0 : 0.72;
-  if (!top) {
-    if (!m.get(x + 1, y, z)) f += 0.12;
-    if (!m.get(x - 1, y, z)) f -= 0.05;
-    if (!m.get(x, y + 1, z)) f += 0.06;
-  } else if (m.h > 1) {
-    if (!m.get(x - 1, y, z) || !m.get(x, y - 1, z)) f += 0.08;
-    if (!m.get(x + 1, y, z) || !m.get(x, y + 1, z)) f -= 0.04;
+  if (m.h === 1) return 1.0;
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let dz = -1; dz <= 1; dz++)
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((dx || dy || dz) && !m.get(x + dx, y + dy, z + dz)) {
+          // the floor is never empty: ignore downward openings at z = 0
+          if (z + dz < 0) continue;
+          nx += dx;
+          ny += dy;
+          nz += dz;
+        }
+      }
+  const len = Math.hypot(nx, ny, nz);
+  let f: number;
+  if (len < 0.01) f = 0.7; // interior or ambiguous
+  else {
+    const lam = (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) / len;
+    f = 0.62 + 0.46 * Math.max(-0.3, lam);
   }
-  if (m.h > 4 && z < 6) f *= 0.82 + 0.18 * (z / 6);
-  return f;
+  // contact shadow near the ground and occlusion under overhangs
+  if (m.h > 4 && z < 4) f *= 0.84 + 0.16 * (z / 4);
+  if (m.get(x, y, z + 2) && m.get(x, y, z + 3) && !m.get(x, y, z + 1)) f *= 0.85;
+  return Math.max(0, Math.min(1.5, f));
 }

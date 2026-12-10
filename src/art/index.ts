@@ -5,12 +5,14 @@ import { chimney, makeBellTower, makeClockTower, makeHorreo, quoin, roofPiece, R
 import { allRigs, bakeRig } from './characters';
 import { makeCoin, makeDust, makeHeart, makeSlash, makeSpark } from './fx';
 import {
-  cobbleTile, dirtTile, flowerPatch, foamEdge, forestTile, grassEdge, grassTile, grassTuft, pebbles, pierTile, plazaTile, rockTile, sandTile, waterTile,
+  cobbleTile, cornerPiece, dirtTile, flowerPatch, foamEdge, forestTile, grassEdge, grassTile, grassTuft, pebbles, pierTile, plazaTile, rockTile, sandTile, waterTile,
 } from './ground';
 import { makeBush, makeFern, makeHydrangea, makeRock, TREE_BUILDERS, TREE_SPECIES } from './nature';
 import { makeBarrel, makeBench, makeBoat, makeCart, makeCrate, makeFountain, makeLamp, makeShadow, makeStall, makeTorch, makeWell } from './props';
 
 export const GROUND_VARIANTS = 4;
+/** Ground types that get diagonal corner pieces where tiles form a staircase. */
+export const CORNER_GROUNDS: readonly (typeof GROUND_NAMES)[number][] = ['grass', 'lush', 'forest', 'sand', 'dirt', 'cobble', 'plaza', 'water', 'deep'];
 
 /** Frame counts and timing for every baked animation: ANIMS[rig][anim]. */
 export const ANIMS: Record<string, Record<string, { frames: number; fps: number; loop: boolean }>> = {};
@@ -37,6 +39,10 @@ export function buildAtlas(onProgress?: (f: number) => void): SliceAtlas {
   GROUND_NAMES.forEach((g, gi) => {
     for (let i = 0; i < GROUND_VARIANTS; i++) a.add(`${g}${i}`, GROUND_BUILDERS[g](100 * gi + i));
   });
+  for (const g of CORNER_GROUNDS) {
+    const gi = GROUND_NAMES.indexOf(g);
+    a.add(`corner_${g}`, cornerPiece(GROUND_BUILDERS[g](100 * gi + 7), g === 'grass' || g === 'lush' || g === 'forest', 800 + gi));
+  }
   for (let i = 0; i < 3; i++) {
     a.add(`edge_grass${i}`, grassEdge(700 + i));
     a.add(`edge_foam${i}`, foamEdge(710 + i));

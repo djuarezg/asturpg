@@ -1,5 +1,5 @@
 import { C } from '../engine/palette';
-import { hash } from '../engine/rng';
+import { bayer, hash, valueNoise } from '../engine/rng';
 import { VoxelModel } from '../engine/voxel';
 
 /**
@@ -23,10 +23,14 @@ const ashlar = (seed: number, ramp = [C.T1, C.T2, C.T3], joint = C.T0): Paint =>
   return ramp[Math.floor(r * ramp.length)];
 };
 
-const plaster: Paint = (x, y, z) => {
-  const r = hash(x, y, z, 17);
-  if (z < 8 && r < 0.35 - z * 0.04) return C.PL0; // grime near the bottom
-  return r > 0.94 ? C.PL2 : r < 0.08 ? C.PL0 : C.PL1;
+const plaster: Paint = (x, _y, z) => {
+  // grime rising from the street, dithered out by z = 8
+  if (z < 8 && ((8 - z) / 8) * 0.75 > bayer(x, z)) return C.PL0;
+  // soft patches where the limewash is fresher or more worn
+  const n = valueNoise(x, z, 8, 32, 17);
+  if (n > 0.7) return n > 0.78 || bayer(x, z) < 0.5 ? C.PL2 : C.PL1;
+  if (n < 0.2) return bayer(x, z) < 0.5 ? C.PL0 : C.PL1;
+  return C.PL1;
 };
 
 function piece(): VoxelModel {
@@ -347,12 +351,19 @@ export function roofPiece(shape: RoofShape, eave: boolean, seed: number): VoxelM
       for (let z = Math.max(0, bottom); z <= top; z++) {
         let c = C.RF0;
         if (z >= top - 1) {
-          const row = Math.floor(top / 2.5);
-          const col = Math.floor((gx + gy + (row % 2) * 2) / 4);
-          const r = hash(col, row, seed);
-          c = r > 0.88 ? C.RF3 : r > 0.4 ? C.RF2 : C.RF1;
-          if (z === top - 1 || (top % 3 === 0 && r < 0.5)) c = C.RF1;
-          if (shape !== 'flat' && hTop > RISE - 1.5) c = C.RF0; // ridge cap
+          // clay tiles: courses follow the contour, barrel tiles run down the slope
+          const e = 0.03;
+          const gu = roofHeight(shape, u + e, v) - roofHeight(shape, u - e, v);
+          const gv = roofHeight(shape, u, v + e) - roofHeight(shape, u, v - e);
+          const across = Math.abs(gu) > Math.abs(gv) ? gy : gx;
+          const row = Math.floor(top / 3);
+          const k = (across + (row % 2) * 2) % 4;
+          const tile = Math.floor((across + (row % 2) * 2) / 4);
+          c = k === 0 ? C.RF1 : k === 2 ? C.RF3 : C.RF2;
+          if (top % 3 === 0) c = C.RF1; // shadow under each course
+          if (hash(tile, row, seed) > 0.9 && c !== C.RF1) c = c === C.RF3 ? C.RF2 : C.RF1; // an older tile
+          if (z === top - 1) c = C.RF1;
+          if (shape !== 'flat' && hTop > RISE - 1.5) c = z === top ? C.RF2 : C.RF0; // ridge cap
         }
         m.set(gx, gy, z, c);
       }
@@ -431,7 +442,7 @@ export function makeClockTower(seed: number): VoxelModel {
       for (let x = a; x <= b; x++) {
         const edge = x <= a + 1 || x >= b - 1 || y <= a + 1 || y >= b - 1;
         const ridge = x === y || x + y === a + b;
-        m.set(x, y, z, !edge || ridge ? C.RF0 : hash(x, y, z) > 0.8 ? C.RF3 : z % 3 === 0 ? C.RF1 : C.RF2);
+        m.set(x, y, z, !edge || ridge ? C.RF0 : z % 3 === 0 ? C.RF1 : (x + y) % 4 === 0 ? C.RF3 : C.RF2);
       }
   }
   const t = Math.floor(mid);
@@ -505,7 +516,7 @@ export function makeHorreo(seed: number): VoxelModel {
     for (let y = a; y <= b; y++)
       for (let x = a; x <= b; x++) {
         const edge = x <= a + 1 || x >= b - 1 || y <= a + 1 || y >= b - 1;
-        m.set(x, y, z, !edge ? C.RF0 : (x + y) % 3 === 0 ? C.RF1 : hash(x, y, z) > 0.85 ? C.RF3 : C.RF2);
+        m.set(x, y, z, !edge ? C.RF0 : z % 3 === 0 ? C.RF1 : (x + y) % 4 === 0 ? C.RF3 : C.RF2);
       }
   }
   m.box(29, 29, H - 9, 30, 30, H - 1, C.T3);

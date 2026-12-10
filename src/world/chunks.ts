@@ -1,4 +1,4 @@
-import { GROUND_VARIANTS, shadowFor, TREE_VARIANTS } from '../art';
+import { CORNER_GROUNDS, GROUND_VARIANTS, shadowFor, TREE_VARIANTS } from '../art';
 import { EAVE, RISE, STOREY, type RoofShape } from '../art/buildings';
 import { TILE } from '../art/ground';
 import { TREE_SHADOW, TREE_SPECIES } from '../art/nature';
@@ -10,6 +10,7 @@ import { GROUND, GROUND_NAMES, isWater, STYLE } from './format';
 import type { WorldMap } from './map';
 
 export const CHUNK = 16;
+const CORNER_SET = new Set<string>(CORNER_GROUNDS);
 const DIRS: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // +x, +y, -x, -y
 const yawFor = (dx: number, dy: number) => Math.atan2(-dx, dy);
 
@@ -196,6 +197,17 @@ export class ChunkManager {
   private decorate(batch: InstanceBatch, tx: number, ty: number, g: number, x: number, y: number): void {
     const W = this.world;
     const m = this.m;
+    // Diagonal corners: where both orthogonal neighbours and the diagonal share another
+    // ground type, cut this tile's corner with a triangle of it, so tile staircases
+    // read as smooth diagonal edges.
+    for (const [dx, dy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+      const n = W.groundAt(tx + dx, ty);
+      if (n === g || n !== W.groundAt(tx, ty + dy) || n !== W.groundAt(tx + dx, ty + dy)) continue;
+      if (W.buildingAt(tx + dx, ty) || W.buildingAt(tx, ty + dy) || W.buildingAt(tx + dx, ty + dy)) continue;
+      const name = GROUND_NAMES[n];
+      if (!CORNER_SET.has(name)) continue;
+      batch.add(m(`corner_${name}`), x, y, -0.85, Math.atan2(dy, dx) - Math.PI / 4);
+    }
     for (let d = 0; d < 4; d++) {
       const [dx, dy] = DIRS[d];
       const ng = W.groundAt(tx + dx, ty + dy);

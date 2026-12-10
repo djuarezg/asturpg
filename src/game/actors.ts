@@ -31,14 +31,15 @@ export const SPECIES: Record<string, Species> = {
 /** Animation state for a baked rig. */
 export class Animator {
   anim = 'idle';
-  t = 0;
+  t = Math.random() * 2;
   constructor(readonly rig: string) {}
 
   play(anim: string, restart = false): void {
     if (!ANIMS[this.rig]?.[anim]) anim = 'idle';
     if (anim === this.anim && !restart) return;
     this.anim = anim;
-    this.t = 0;
+    // loops start at a random point so a crowd never moves in lockstep
+    this.t = ANIMS[this.rig][anim].loop ? Math.random() * 2 : 0;
   }
 
   get info() {
