@@ -8,7 +8,7 @@ progress log with screenshots is in [devlog/](devlog/README.md).
 
 ## Current state
 
-The whole centre of Gijón is playable, generated from OpenStreetMap at 4 m per tile: the
+The whole centre of Gijón is playable, generated from OpenStreetMap at 3 m per tile: the
 Plaza Mayor, Cimavilla, the San Lorenzo and Poniente beaches, the marina, the parks and
 roughly 6,000 buildings. You start in the Plaza Mayor. Trasgos lurk in the parks and on
 the beaches, wolves and boars in the woods, and bandits on wasteland. Villagers wander
@@ -40,7 +40,7 @@ URL parameters that help when testing:
 - `spawn=wolf:3`: spawn enemies next to the hero
 - `fight`: the hero fights on its own
 - `sim=2&still`: simulate two seconds, then draw one frame (for screenshots)
-- `gallery=trees|props|pieces|chars:hero`: art gallery
+- `gallery=trees|props|pieces|lineup|poses|chars:hero`: art gallery
 
 ## How the rendering works
 

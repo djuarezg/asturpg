@@ -4,12 +4,12 @@ Where things stand and how to pick the work up in a fresh session. Keep this fil
 update it in the same commit as any change that makes it wrong. The design and roadmap
 live in [PLAN.md](PLAN.md); progress with screenshots lives in [devlog/](devlog/README.md).
 
-*Last updated: 2026-12-10, with devlog entry 003.*
+*Last updated: 2026-12-10, with devlog entry 004.*
 
 ## State in one paragraph
 
 A browser action RPG drawn with sprite stacking, set on the real map of central Gijón
-(OpenStreetMap, 4 m per tile, 929×626 tiles). You start in the Plaza Mayor, walk the real
+(OpenStreetMap, 3 m per tile, 1238×834 tiles). You start in the Plaza Mayor, walk the real
 streets, fight trasgos, wolves, boars and bandits in real time, level up, pick up coins
 and hearts, and talk to wandering villagers. There is no quest, story, inventory, save
 game or terrain height yet. Those are next (see "Next steps").
@@ -26,9 +26,19 @@ game or terrain height yet. Those are next (see "Next steps").
 - **Keep this file and PLAN.md section 12 (Progress) up to date** with each push.
 - **Language:** the game text is Spanish first (`src/i18n/es.ts`). Code, comments and docs
   are in English.
-- **Art:** everything is generated in code as voxels. The direction is a stylized RPG
-  look, with characters that are rounded, "realistic but cute", never cubic: build them
-  from ellipsoids and tapered capsules, not boxes.
+- **Art:** everything is generated in code as voxels, aiming for the look of a
+  professional, handcrafted pixel art game:
+  - Characters are rounded, "realistic but cute", never cubic. Build them from
+    ellipsoids and tapered capsules, not boxes. Give them natural, asymmetric poses:
+    weight on one leg, breathing, a glance around.
+  - **No per-pixel random noise.** Use deliberate clusters and glyphs (`stamp` in
+    `ground.ts`), ordered dithering (`bayer` and `dithered` in `rng.ts`), and structured
+    patterns such as tile courses and bark grooves.
+  - Lighting is cel-shaded into four bands with hue shifts: cool violet shadows and
+    warm highlights (renderer FS). Outlines take a darker tone of the object they
+    surround (post FS).
+  - Ground tiles must tile seamlessly: a flat base colour plus details. Never use
+    per-tile noise that changes at the borders.
 
 ## Commands
 
@@ -68,11 +78,15 @@ Useful URL parameters:
 - `spawn=kind:n`
 - `fight`: the hero fights on its own
 - `sim=sec&still`
-- `gallery=trees|props|pieces|lineup|chars:<rig>`: art review pages. `lineup` shows
-  every character front and back.
+- `gallery=trees|props|pieces|lineup|poses|chars:<rig>`: art review pages. `lineup`
+  shows every character front and back; `poses` shows idle and walk frames.
 
-Some tile coordinates: Plaza Mayor ≈ 389,149 (the default start), Torre del Reloj ≈ 377,136,
-San Lorenzo beach ≈ 544,236, Parque de Isabel la Católica ≈ 736,333.
+Some tile coordinates: Plaza Mayor ≈ 519,199 (the default start), Torre del Reloj ≈ 503,183,
+San Lorenzo beach ≈ 725,315, Parque de Isabel la Católica ≈ 981,444.
+
+The default camera targets about 480 low-res pixels of height (`new Renderer(canvas, atlas,
+480)`), with an integer upscale. At 1280×720 that rounds to the same scale as 360, so take
+screenshots at 1920×1080 (`shot.sh <query> out.png 1920 1080`) to see what most players see.
 
 ## Architecture
 
@@ -86,14 +100,16 @@ San Lorenzo beach ≈ 544,236, Parque de Isabel la Católica ≈ 736,333.
 | `src/art/*` | All models. `characters.ts`: humanoids (pelvis, thigh/shin, torso, upper/fore arm, head, optional skirt, cape, weapon, shield), trasgu, wolf, boar, plus their animations. `buildings.ts`: modular wall pieces (32×12×40, facing +y), corner posts, roof shapes, landmarks. `index.ts` builds the atlas and records `ANIMS`. |
 | `src/world/format.ts` | Map format shared by the generator and the game (GROUND and STYLE enums as consts, MapMeta). |
 | `src/world/map.ts` | `WorldMap`: loads `gijon.json` and `gijon.bin` (gzip is sniffed, since some servers already decompress it). Collision, roof level distance field, place names. |
-| `src/world/chunks.ts` | Builds 16×16-tile static batches on demand: ground, edge decals, decor, building walls and roofs from neighbour storeys, trees, props. Culls by screen bounds and evicts old chunks. |
+| `src/world/chunks.ts` | Builds 16×16-tile static batches on demand: ground, edge decals, rounded corner fillets where tiles form staircases, decor, building walls and roofs from neighbour storeys, trees, props. Culls by screen bounds and evicts old chunks. |
 | `src/game/game.ts` | The game loop logic: player (attack, roll with i-frames, hurt, death and respawn), enemy AI (idle, wander, chase, windup, strike, recover, hurt, dead), spawners, villagers, drops, particles, camera, day and night. |
 | `src/game/actors.ts` | Species tuning table, `Animator`, `Actor` base class. Models face +y at yaw 0: `yawOf(dx, dy)`. |
 | `src/ui/hud.ts` | DOM HUD: bars, coins, clock, minimap and full map (M), place banner, toasts, floating numbers, dialogue, touch buttons. |
 | `tools/mapgen/build.ts` | OSM → grid. Landuse zones, roads by class, coastline flood fill (seeds validated against the nearest coastline segment), beaches, piers, buildings with style and storeys, trees (tagged, rows, zone scatter), props, spawns, POIs, start. |
 
-Units: 1 tile = 32 voxels = 4 m. Characters are about 44 voxels tall, storeys are 40
-voxels, and a roof level rises 14.
+Units: 1 tile = 32 voxels = 3 m. Characters are about 44 voxels tall, storeys are 40
+voxels, and a roof level rises 14. `tools/mapgen/build.ts` tuned its lengths at 4 m per
+tile, so it scales them with `K = 4 / METRES_PER_TILE` and per-tile rates with `1/K²`.
+Changing the scale is a one-line edit in `config.ts`, then `npm run map`.
 
 ## Gotchas
 
