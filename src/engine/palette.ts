@@ -48,6 +48,7 @@ const HEX = {
   FB0: '2e2018', FB1: '4a3424', FB2: '6a4c34', TUSK: 'efe6cf',
   TG0: '3e4a24', TG1: '5e6e32', TG2: '84964a',
   EYE_W: 'f4f0e8', EYE_D: '1a1418', EYE_R: 'e83a2a',
+  IRIS_B: '3f6fa8', IRIS_G: '4f7f3a', IRIS_K: '5a3a26', BLUSH: 'e8907c', LIP: 'b0584c',
   // flowers, fruit
   FL_Y: 'f0d050', FL_W: 'f4f4ec', FL_P: 'd070a0', FL_B: '6a8ad8', FL_R: 'd04040', HYD: 'b48ad8',
   APPLE: 'c0392b',

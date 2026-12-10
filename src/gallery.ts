@@ -29,6 +29,14 @@ export function gallery(kind: string, angle: number, zoom: number): void {
     ['g_plain0', 'g_window0', 'g_door0', 'g_shop0', 'g_barn0', 'c_door0'].forEach((n, i) => put(n, -300 + i * 110, -80, 0, 0));
     ['u_window0', 'u_double0', 'u_balcony0', 'u_timber0', 'u_banner0', 'c_lancet0'].forEach((n, i) => put(n, -300 + i * 110, 60, 0, 0));
     ['slope', 'outer', 'inner', 'ridge', 'end', 'peak', 'flat'].forEach((s, i) => b.add(atlas.get(`roof_${s}_e`), -300 + i * 100, 170, 0));
+  } else if (kind === 'lineup') {
+    // every character, facing the camera (top row) and turned away (bottom row)
+    const names = ['hero', 'villager_m', 'villager_f', 'bandit', 'trasgu', 'wolf', 'boar'];
+    names.forEach((n, i) => {
+      const x = -180 + i * 60;
+      put(`${n}:idle:0`, x, -30, angle, 10);
+      put(`${n}:walk:1`, x, 50, angle + Math.PI * 0.75, 10);
+    });
   } else {
     const rig = allRigs().find((rg) => rg.name === kind.replace('chars:', '')) ?? allRigs()[0];
     let i = 0;

@@ -65,3 +65,25 @@ describe('rig', () => {
     expect(swung.get(10, 16, 15)).toBeTruthy();
   });
 });
+
+describe('voxel shapes', () => {
+  it('fills a tapered capsule wider at the start', () => {
+    const m = new VoxelModel(12, 12, 20);
+    m.capsule(6, 6, 2, 6, 6, 17, 4, 1.5, C.W1);
+    const width = (z: number) => {
+      let n = 0;
+      for (let x = 0; x < 12; x++) if (m.get(x, 6, z)) n++;
+      return n;
+    };
+    expect(width(3)).toBeGreaterThan(width(16));
+    expect(m.get(6, 6, 10)).toBe(C.W1);
+  });
+  it('paints the front surface of a sphere', () => {
+    const m = new VoxelModel(10, 10, 10);
+    m.ellipsoid(5, 5, 5, 4, 4, 4, C.W1);
+    const y = m.front(5, 5, C.EYE_D);
+    expect(y).toBe(8);
+    expect(m.get(5, 8, 5)).toBe(C.EYE_D);
+    expect(m.front(0, 0, C.EYE_D)).toBe(-1);
+  });
+});
