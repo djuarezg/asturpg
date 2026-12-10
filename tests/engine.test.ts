@@ -1,51 +1,67 @@
 import { describe, expect, it } from 'vitest';
-import { SliceAtlas } from '../src/engine/atlas';
-import { C } from '../src/engine/palette';
-import { valueNoise } from '../src/engine/rng';
+import { SliceAtlas, SLICE_STRIDE } from '../src/engine/atlas';
+import { buildingRow, C, paletteRow } from '../src/engine/palette';
+import { bake, type Part } from '../src/engine/rig';
+import { hash, mulberry32 } from '../src/engine/rng';
 import { VoxelModel } from '../src/engine/voxel';
-import { buildAtlas } from '../src/art';
-import { World } from '../src/game/world';
 
-describe('SliceAtlas', () => {
-  it('stores only non-empty slices with pixel-exact UVs', () => {
-    const m = new VoxelModel(4, 3, 5);
-    m.box(0, 0, 0, 3, 2, 0, C.STONE);
-    m.set(1, 1, 3, C.GOLD);
-    const a = new SliceAtlas(64);
-    const s = a.add('t', m);
-    expect(Array.from(s.sliceZ)).toEqual([0, 3]);
-    const [u0, v0, u1, v1] = s.sliceUV;
-    expect((u1 - u0) * 64).toBeCloseTo(4);
-    expect((v1 - v0) * 64).toBeCloseTo(3);
-  });
-
-  it('throws when full instead of overlapping', () => {
-    const a = new SliceAtlas(16);
-    const m = new VoxelModel(10, 10, 4).box(0, 0, 0, 9, 9, 3, C.STONE);
-    expect(() => a.add('big', m)).toThrow(/full/);
-  });
-
-  it('fits the whole game art set into a 4096 atlas', () => {
-    const a = buildAtlas(4096);
-    expect(a.usage).toBeLessThan(1);
-    expect(a.models.size).toBeGreaterThan(40);
+describe('rng', () => {
+  it('is deterministic', () => {
+    const a = mulberry32(7);
+    const b = mulberry32(7);
+    for (let i = 0; i < 10; i++) expect(a()).toBe(b());
+    expect(hash(1, 2, 3)).toBe(hash(1, 2, 3));
+    expect(hash(1, 2, 3)).not.toBe(hash(3, 2, 1));
   });
 });
 
-describe('valueNoise', () => {
-  it('is seamless across the period', () => {
-    for (let y = 0; y < 32; y += 3) expect(valueNoise(0, y, 8, 32, 5)).toBeCloseTo(valueNoise(32, y, 8, 32, 5));
+describe('palette', () => {
+  it('reuses rows for equal remaps', () => {
+    const a = paletteRow({ CR0: 'CB0', CR1: 'CB1' });
+    const b = paletteRow({ CR1: 'CB1', CR0: 'CB0' });
+    expect(a).toBe(b);
+    expect(a).toBeGreaterThan(0);
+  });
+  it('gives buildings distinct rows', () => {
+    expect(buildingRow(0, 0, 0)).not.toBe(buildingRow(1, 1, 2));
   });
 });
 
-describe('World collision', () => {
-  it('slides along blocked tiles and keeps out of them', () => {
-    const w = new World(4, 4);
-    w.block(2, 0, 2, 3);
-    const [x, y] = w.move(48, 48, 40, 10, 6);
-    expect(x).toBe(48); // wall at x = 64..96 blocks the x step
-    expect(y).toBe(58); // still slides in y
-    expect(w.collides(16, 16, 6)).toBe(false);
-    expect(w.collides(-1, 16, 6)).toBe(true); // outside the map counts as blocked
+describe('atlas', () => {
+  it('crops each slice to its content and skips empty ones', () => {
+    const m = new VoxelModel(16, 16, 4);
+    m.box(4, 4, 0, 7, 9, 0, C.W1);
+    m.box(2, 2, 2, 3, 3, 2, C.W1);
+    const atlas = new SliceAtlas(256, 1);
+    const sm = atlas.add('box', m);
+    expect(sm.count).toBe(2);
+    // first slice: 4×6 texels centred at (6, 7) relative to model centre (8, 8)
+    expect(sm.slice[0]).toBe(0);
+    expect(sm.slice[2]).toBeCloseTo(6 - 8);
+    expect(sm.slice[3]).toBeCloseTo(7 - 8);
+    expect(sm.slice[4]).toBeCloseTo(2);
+    expect(sm.slice[5]).toBeCloseTo(3);
+    expect(sm.slice[SLICE_STRIDE]).toBe(2);
+    expect(() => atlas.add('box', m)).toThrow();
+  });
+});
+
+describe('rig', () => {
+  it('rotates a hanging limb forward with positive rx', () => {
+    const limb = new VoxelModel(3, 3, 10);
+    limb.box(0, 0, 0, 2, 2, 9, C.W1);
+    const parts: Part[] = [{ name: 'arm', model: limb, pivot: [1, 1, 9], at: [10, 10, 15] }];
+    const rest = bake(parts, {}, 21, 21, 20);
+    const swung = bake(parts, { arm: { r: [Math.PI / 2, 0, 0] } }, 21, 21, 20);
+    const count = (m: VoxelModel) => {
+      let n = 0;
+      for (let z = 0; z < m.h; z++) for (let y = 0; y < m.d; y++) for (let x = 0; x < m.w; x++) if (m.get(x, y, z)) n++;
+      return n;
+    };
+    expect(count(rest)).toBe(90);
+    // hanging down at rest, pointing towards +y after the swing
+    expect(rest.get(10, 10, 6)).toBeTruthy();
+    expect(swung.get(10, 10, 6)).toBeFalsy();
+    expect(swung.get(10, 16, 15)).toBeTruthy();
   });
 });

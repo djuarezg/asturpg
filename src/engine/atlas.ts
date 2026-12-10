@@ -1,110 +1,139 @@
-import { EMISSIVE, PALETTE_RGB } from './palette';
+import { UNSHADED } from './palette';
 import type { VoxelModel } from './voxel';
 
-/** A model baked into the atlas: one UV rect per non-empty slice. */
+/**
+ * A model baked into the atlas. Each non-empty slice is cropped to its content and
+ * stored as an RG8 texel rect: R = palette index, G = baked light (0..1.5 → 0..255).
+ */
 export interface StackedModel {
   name: string;
   w: number;
   d: number;
   h: number;
-  /** z index of each stored slice (empty slices are skipped). */
-  sliceZ: Int16Array;
-  /** u0, v0, u1, v1 per stored slice, normalised. */
-  sliceUV: Float32Array;
+  count: number;
+  /** Per slice: z, layer, offset x, offset y (crop centre relative to model centre), half w, half d. */
+  slice: Float32Array;
+  /** Per slice: u0, v0, u1, v1. */
+  uv: Float32Array;
 }
+export const SLICE_STRIDE = 6;
 
 const PAD = 1;
 
-/**
- * Packs model slices into one RGBA texture with a simple shelf packer and bakes
- * lighting into the colours: tops are lit, covered voxels (seen as the sides of the
- * stack) are darker, with a fixed light from the south-east. Pure data, no GL.
- */
+interface Shelf {
+  y: number;
+  h: number;
+  x: number;
+}
+
+/** Layered shelf-packed slice atlas. Pure data; the renderer uploads it as a texture array. */
 export class SliceAtlas {
-  readonly pixels: Uint8Array;
-  private shelfX = 0;
-  private shelfY = 0;
-  private shelfH = 0;
+  readonly layers: Uint8Array[] = [];
+  private shelves: Shelf[][] = [];
+  private nextY: number[] = [];
   readonly models = new Map<string, StackedModel>();
+  texels = 0;
 
-  constructor(readonly size: number) {
-    this.pixels = new Uint8Array(size * size * 4);
-  }
+  constructor(
+    readonly size = 2048,
+    readonly maxLayers = 16,
+  ) {}
 
-  private alloc(w: number, h: number): [number, number] {
+  private alloc(w: number, h: number): [number, number, number] {
     const pw = w + PAD * 2;
     const ph = h + PAD * 2;
-    if (this.shelfX + pw > this.size) {
-      this.shelfY += this.shelfH;
-      this.shelfX = 0;
-      this.shelfH = 0;
+    for (let l = 0; l <= this.layers.length; l++) {
+      if (l === this.layers.length) {
+        if (l >= this.maxLayers) break;
+        this.layers.push(new Uint8Array(this.size * this.size * 2));
+        this.shelves.push([]);
+        this.nextY.push(0);
+      }
+      for (const s of this.shelves[l]) {
+        if (s.h >= ph && s.h <= ph * 1.5 + 4 && s.x + pw <= this.size) {
+          const pos: [number, number, number] = [l, s.x + PAD, s.y + PAD];
+          s.x += pw;
+          return pos;
+        }
+      }
+      if (this.nextY[l] + ph <= this.size) {
+        const s: Shelf = { y: this.nextY[l], h: ph, x: pw };
+        this.shelves[l].push(s);
+        this.nextY[l] += ph;
+        return [l, PAD, s.y + PAD];
+      }
     }
-    if (this.shelfY + ph > this.size) throw new Error(`Slice atlas full (${this.size}px)`);
-    const pos: [number, number] = [this.shelfX + PAD, this.shelfY + PAD];
-    this.shelfX += pw;
-    this.shelfH = Math.max(this.shelfH, ph);
-    return pos;
+    throw new Error(`Slice atlas full (${this.maxLayers} layers of ${this.size}px)`);
   }
 
-  /** Fraction of the atlas height used so far. */
+  /** Fraction of allocated layer rows in use, for the stats overlay. */
   get usage(): number {
-    return (this.shelfY + this.shelfH) / this.size;
+    if (!this.layers.length) return 0;
+    return this.nextY.reduce((a, b) => a + b, 0) / (this.size * this.layers.length);
   }
 
   add(name: string, m: VoxelModel): StackedModel {
-    const zs: number[] = [];
+    if (this.models.has(name)) throw new Error(`duplicate model ${name}`);
+    const slices: number[] = [];
     const uvs: number[] = [];
+    const plane = m.w * m.d;
     for (let z = 0; z < m.h; z++) {
-      let any = false;
-      for (let i = z * m.w * m.d, e = i + m.w * m.d; i < e; i++)
-        if (m.data[i]) {
-          any = true;
-          break;
-        }
-      if (!any) continue;
-      const [ax, ay] = this.alloc(m.w, m.d);
-      for (let y = 0; y < m.d; y++)
-        for (let x = 0; x < m.w; x++) {
-          const c = m.get(x, y, z);
+      let x0 = m.w;
+      let y0 = m.d;
+      let x1 = -1;
+      let y1 = -1;
+      for (let i = 0; i < plane; i++) {
+        if (!m.data[z * plane + i]) continue;
+        const x = i % m.w;
+        const y = (i / m.w) | 0;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+      if (x1 < 0) continue;
+      const cw = x1 - x0 + 1;
+      const cd = y1 - y0 + 1;
+      const [layer, ax, ay] = this.alloc(cw, cd);
+      const px = this.layers[layer];
+      for (let y = 0; y < cd; y++)
+        for (let x = 0; x < cw; x++) {
+          const c = m.get(x0 + x, y0 + y, z);
           if (!c) continue;
-          const f = EMISSIVE.has(c) ? 1 : shade(m, x, y, z);
-          const [r, g, b] = PALETTE_RGB[c];
-          const o = ((ay + y) * this.size + ax + x) * 4;
-          this.pixels[o] = Math.min(255, r * f);
-          this.pixels[o + 1] = Math.min(255, g * f);
-          this.pixels[o + 2] = Math.min(255, b * f);
-          this.pixels[o + 3] = EMISSIVE.has(c) ? 250 : 255; // alpha 250 marks emissive texels
+          const f = UNSHADED.has(c) ? 1 : shade(m, x0 + x, y0 + y, z);
+          const o = ((ay + y) * this.size + ax + x) * 2;
+          px[o] = c;
+          px[o + 1] = Math.min(255, Math.round((f / 1.5) * 255));
         }
-      this.extrude(ax, ay, m.w, m.d);
-      zs.push(z);
-      uvs.push(ax / this.size, ay / this.size, (ax + m.w) / this.size, (ay + m.d) / this.size);
+      this.extrude(px, ax, ay, cw, cd);
+      this.texels += cw * cd;
+      slices.push(z, layer, x0 + cw / 2 - m.w / 2, y0 + cd / 2 - m.d / 2, cw / 2, cd / 2);
+      uvs.push(ax / this.size, ay / this.size, (ax + cw) / this.size, (ay + cd) / this.size);
     }
     const model: StackedModel = {
       name,
       w: m.w,
       d: m.d,
       h: m.h,
-      sliceZ: Int16Array.from(zs),
-      sliceUV: Float32Array.from(uvs),
+      count: slices.length / SLICE_STRIDE,
+      slice: Float32Array.from(slices),
+      uv: Float32Array.from(uvs),
     };
     this.models.set(name, model);
     return model;
   }
 
   /**
-   * Copies a slice's border texels into its 1px padding. Quads are drawn slightly
-   * oversized so neighbouring ground tiles overlap instead of leaving hairline cracks;
-   * the extra sliver samples this padding and so shows the edge colour.
+   * Copies edge texels into the padding so quads can be drawn a hair oversized
+   * (closing cracks between ground tiles) without sampling garbage.
    */
-  private extrude(ax: number, ay: number, w: number, d: number): void {
-    const px = this.pixels;
+  private extrude(px: Uint8Array, ax: number, ay: number, w: number, d: number): void {
+    const S = this.size;
     const copy = (sx: number, sy: number, dx: number, dy: number) => {
-      const so = (sy * this.size + sx) * 4;
-      const o = (dy * this.size + dx) * 4;
+      const so = (sy * S + sx) * 2;
+      const o = (dy * S + dx) * 2;
       px[o] = px[so];
       px[o + 1] = px[so + 1];
-      px[o + 2] = px[so + 2];
-      px[o + 3] = px[so + 3];
     };
     for (let x = -1; x <= w; x++) {
       const sx = Math.min(w - 1, Math.max(0, x));
@@ -122,21 +151,24 @@ export class SliceAtlas {
     if (!m) throw new Error(`Unknown model ${name}`);
     return m;
   }
+
+  has(name: string): boolean {
+    return this.models.has(name);
+  }
 }
 
-/** Baked light factor for one voxel. */
+/** Baked light factor for one voxel: lit tops, darker covered sides, light from the south-east. */
 export function shade(m: VoxelModel, x: number, y: number, z: number): number {
   const top = !m.get(x, y, z + 1);
-  let f = top ? 1.0 : 0.74;
+  let f = top ? 1.0 : 0.72;
   if (!top) {
-    if (!m.get(x + 1, y, z)) f += 0.1; // east faces catch the light
-    if (!m.get(x - 1, y, z)) f -= 0.06;
-    if (!m.get(x, y + 1, z)) f += 0.05; // south faces
+    if (!m.get(x + 1, y, z)) f += 0.12;
+    if (!m.get(x - 1, y, z)) f -= 0.05;
+    if (!m.get(x, y + 1, z)) f += 0.06;
   } else if (m.h > 1) {
-    // tiny bevel on top edges keeps flat roofs readable
-    if (!m.get(x - 1, y, z) || !m.get(x, y - 1, z)) f += 0.06;
+    if (!m.get(x - 1, y, z) || !m.get(x, y - 1, z)) f += 0.08;
+    if (!m.get(x + 1, y, z) || !m.get(x, y + 1, z)) f -= 0.04;
   }
-  // ground-contact ambient occlusion
-  if (m.h > 4 && z < 6) f *= 0.84 + 0.16 * (z / 6);
+  if (m.h > 4 && z < 6) f *= 0.82 + 0.18 * (z / 6);
   return f;
 }

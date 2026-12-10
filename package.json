@@ -3,15 +3,18 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "Medieval fantasy sprite-stacked RPG set in Gijón / Xixón",
+  "description": "Medieval fantasy sprite-stacked RPG set in Gij\u00f3n / Xix\u00f3n",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "map:fetch": "node tools/mapgen/fetch.ts",
+    "map": "node tools/mapgen/build.ts"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^4.1.12"

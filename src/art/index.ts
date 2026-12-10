@@ -1,56 +1,113 @@
 import { SliceAtlas } from '../engine/atlas';
 import { C } from '../engine/palette';
-import { makeClockTower, makeHorreo, makeHouse, type HouseOpts } from './buildings';
-import { HERO, makeCharacter, type Outfit } from './characters';
-import { cobbleTile, dirtTile, grassTile, sandTile, shoreTile, waterTile } from './ground';
-import { makeAppleTree, makeBush, makeChestnut, makeRock } from './nature';
-import { makeBarrel, makeBoat, makeCrate, makeShadow, makeStall, makeTorch, makeWell } from './props';
+import { GROUND_NAMES } from '../world/format';
+import { chimney, makeBellTower, makeClockTower, makeHorreo, quoin, roofPiece, ROOF_SHAPES, WALL_PIECES } from './buildings';
+import { allRigs, bakeRig } from './characters';
+import { makeCoin, makeDust, makeHeart, makeSlash, makeSpark } from './fx';
+import {
+  cobbleTile, dirtTile, flowerPatch, foamEdge, forestTile, grassEdge, grassTile, grassTuft, pebbles, pierTile, plazaTile, rockTile, sandTile, waterTile,
+} from './ground';
+import { makeBush, makeFern, makeHydrangea, makeRock, TREE_BUILDERS, TREE_SPECIES } from './nature';
+import { makeBarrel, makeBench, makeBoat, makeCart, makeCrate, makeFountain, makeLamp, makeShadow, makeStall, makeTorch, makeWell } from './props';
 
 export const GROUND_VARIANTS = 4;
-export const HOUSE_VARIANTS: HouseOpts[] = [
-  { tw: 2, td: 2, storeys: 2, plaster: C.PLASTER, trim: C.PAINT_G, roof: C.ROOF, balcony: true, seed: 1 },
-  { tw: 2, td: 2, storeys: 2, plaster: C.OCHRE, trim: C.PAINT_B, roof: C.ROOF, balcony: true, seed: 2 },
-  { tw: 2, td: 2, storeys: 3, plaster: C.PLASTER_D, trim: C.TIMBER, roof: C.ROOF_L, balcony: true, seed: 3 },
-  { tw: 2, td: 2, storeys: 1, plaster: C.PLASTER, trim: C.PAINT_B, roof: C.ROOF, balcony: false, seed: 4 },
-  { tw: 3, td: 2, storeys: 2, plaster: C.PLASTER, trim: C.CLOTH_R, roof: C.ROOF, balcony: true, seed: 5 },
-];
 
-export const VILLAGERS: Outfit[] = [
-  { body: C.CLOTH_R, bodyTrim: C.PLASTER, legs: C.TIMBER, arms: C.PLASTER, hair: C.HAIR, dress: true },
-  { body: C.CLOTH_G, bodyTrim: C.OCHRE, legs: C.TIMBER_D, arms: C.CLOTH_G, hair: C.HAIR_L },
-  { body: C.PAINT_B, bodyTrim: C.PLASTER, legs: C.TIMBER, arms: C.PLASTER_D, hair: C.HAIR_L, dress: true },
-];
+/** Frame counts and timing for every baked animation: ANIMS[rig][anim]. */
+export const ANIMS: Record<string, Record<string, { frames: number; fps: number; loop: boolean }>> = {};
+export const TREE_VARIANTS = 2;
+export const SHADOW_SIZES = [10, 14, 18, 22, 26, 30];
 
-/** Builds every model the game uses into one slice atlas. */
-export function buildAtlas(size: number): SliceAtlas {
-  const a = new SliceAtlas(size);
-  for (let i = 0; i < GROUND_VARIANTS; i++) {
-    a.add(`grass${i}`, grassTile(100 + i));
-    a.add(`sand${i}`, sandTile(200 + i));
-    a.add(`water${i}`, waterTile(300 + i));
-    a.add(`shore${i}`, shoreTile(400 + i));
-    a.add(`cobble${i}`, cobbleTile(500 + i));
-    a.add(`dirt${i}`, dirtTile(600 + i));
-  }
-  HOUSE_VARIANTS.forEach((o, i) => a.add(`house${i}`, makeHouse(o)));
-  a.add('tower', makeClockTower(7));
-  a.add('horreo', makeHorreo(8));
+const GROUND_BUILDERS: Record<(typeof GROUND_NAMES)[number], (seed: number) => import('../engine/voxel').VoxelModel> = {
+  grass: (s) => grassTile(s),
+  lush: (s) => grassTile(s, true),
+  forest: forestTile,
+  sand: sandTile,
+  water: (s) => waterTile(s),
+  deep: (s) => waterTile(s, true),
+  cobble: cobbleTile,
+  plaza: plazaTile,
+  dirt: dirtTile,
+  pier: pierTile,
+  rock: rockTile,
+};
+
+/** Builds every model the game uses into one layered slice atlas. */
+export function buildAtlas(onProgress?: (f: number) => void): SliceAtlas {
+  const a = new SliceAtlas(2048, 24);
+  GROUND_NAMES.forEach((g, gi) => {
+    for (let i = 0; i < GROUND_VARIANTS; i++) a.add(`${g}${i}`, GROUND_BUILDERS[g](100 * gi + i));
+  });
   for (let i = 0; i < 3; i++) {
-    a.add(`chestnut${i}`, makeChestnut(10 + i));
-    a.add(`apple${i}`, makeAppleTree(20 + i));
-    a.add(`bush${i}`, makeBush(30 + i));
-    a.add(`rock${i}`, makeRock(40 + i));
+    a.add(`edge_grass${i}`, grassEdge(700 + i));
+    a.add(`edge_foam${i}`, foamEdge(710 + i));
+    a.add(`tuft${i}`, grassTuft(720 + i));
+    a.add(`pebbles${i}`, pebbles(730 + i));
   }
+  [C.FL_Y, C.FL_W, C.FL_P, C.FL_B, C.FL_R].forEach((c, i) => a.add(`flowers${i}`, flowerPatch(740 + i, c)));
+  onProgress?.(0.1);
+
+  TREE_SPECIES.forEach((sp) => {
+    for (let v = 0; v < TREE_VARIANTS; v++) a.add(`tree_${sp}${v}`, TREE_BUILDERS[sp](1000 + v * 17 + sp.length));
+  });
+  for (let i = 0; i < 3; i++) {
+    a.add(`bush${i}`, makeBush(30 + i));
+    a.add(`boulder${i}`, makeRock(40 + i));
+  }
+  a.add('fern0', makeFern(50));
+  a.add('fern1', makeFern(51));
+  a.add('hydrangea0', makeHydrangea(60, false));
+  a.add('hydrangea1', makeHydrangea(61, true));
+  onProgress?.(0.35);
+
+  for (const [name, fn] of Object.entries(WALL_PIECES)) {
+    a.add(`${name}0`, fn(1));
+    a.add(`${name}1`, fn(2));
+  }
+  a.add('quoin_stone', quoin(false));
+  a.add('quoin_timber', quoin(true));
+  for (const s of ROOF_SHAPES) {
+    a.add(`roof_${s}_e`, roofPiece(s, true, 5));
+    a.add(`roof_${s}`, roofPiece(s, false, 5));
+  }
+  a.add('chimney', chimney(3));
+  a.add('clocktower', makeClockTower(7));
+  a.add('belltower', makeBellTower(8));
+  a.add('horreo', makeHorreo(9));
+  onProgress?.(0.5);
+
   a.add('barrel', makeBarrel());
-  a.add('crate', makeCrate());
+  a.add('crate0', makeCrate(0));
+  a.add('crate1', makeCrate(1));
+  a.add('lamp', makeLamp());
   a.add('torch', makeTorch());
   a.add('well', makeWell());
-  a.add('stall', makeStall());
-  a.add('boat0', makeBoat(C.PAINT_B));
-  a.add('boat1', makeBoat(C.CLOTH_R));
-  a.add('boat2', makeBoat(C.PAINT_G));
-  a.add('shadow', makeShadow(14, 9));
-  for (const f of [0, 1, 2] as const) a.add(`hero${f}`, makeCharacter(HERO, f));
-  VILLAGERS.forEach((o, i) => a.add(`villager${i}`, makeCharacter(o, 0)));
+  a.add('fountain', makeFountain());
+  a.add('stall', makeStall(3));
+  a.add('bench', makeBench());
+  a.add('cart', makeCart());
+  a.add('boat0', makeBoat(C.TR1));
+  a.add('boat1', makeBoat(C.CR1));
+  a.add('boat2', makeBoat(C.CG1));
+  for (const s of SHADOW_SIZES) a.add(`shadow${s}`, makeShadow(s * 2, Math.round(s * 1.5)));
+  for (let f = 0; f < 3; f++) a.add(`slash${f}`, makeSlash(30, f));
+  a.add('spark', makeSpark());
+  a.add('dust', makeDust());
+  a.add('coin', makeCoin());
+  a.add('heart', makeHeart());
+  onProgress?.(0.6);
+
+  const rigs = allRigs();
+  rigs.forEach((rig, i) => {
+    for (const [name, m] of bakeRig(rig)) a.add(name, m);
+    ANIMS[rig.name] = Object.fromEntries(Object.entries(rig.anims).map(([k, v]) => [k, { frames: v.frames.length, fps: v.fps, loop: v.loop }]));
+    onProgress?.(0.6 + (0.4 * (i + 1)) / rigs.length);
+  });
   return a;
+}
+
+/** Closest pre-baked shadow blob for a radius in voxels. */
+export function shadowFor(r: number): string {
+  let best = SHADOW_SIZES[0];
+  for (const s of SHADOW_SIZES) if (Math.abs(s - r) < Math.abs(best - r)) best = s;
+  return `shadow${best}`;
 }

@@ -1,35 +1,50 @@
-/**
- * Keyboard, mouse, gamepad and touch input folded into a few game-level signals.
- */
+export type Action = 'attack' | 'roll' | 'talk' | 'map' | 'stats' | 'resetCam' | 'zoomIn' | 'zoomOut';
+
+const KEYS: Record<Action, string[]> = {
+  attack: ['KeyJ'],
+  roll: ['Space', 'KeyK'],
+  talk: ['KeyF', 'Enter'],
+  map: ['KeyM'],
+  stats: ['F3'],
+  resetCam: ['KeyR'],
+  zoomIn: ['Equal', 'NumpadAdd'],
+  zoomOut: ['Minus', 'NumpadSubtract'],
+};
+const PAD: Partial<Record<Action, number>> = { attack: 0, roll: 1, talk: 2, map: 8 };
+
+/** Keyboard, mouse, gamepad and touch folded into game actions. */
 export class Input {
   private keys = new Set<string>();
-  private pressed = new Set<string>();
-  /** Accumulated camera rotation from mouse drags / two-finger twists (radians). */
+  private hits = new Set<Action>();
+  private padPrev: boolean[] = [];
   rotateDelta = 0;
   zoomDelta = 0;
   private touchMove: { id: number; x0: number; y0: number; x: number; y: number } | null = null;
   private dragX: number | null = null;
+  /** Fired on the first user gesture (to unlock audio). */
+  onGesture: (() => void) | null = null;
 
   constructor(target: HTMLElement) {
+    const gesture = () => {
+      this.onGesture?.();
+      this.onGesture = null;
+    };
     window.addEventListener('keydown', (e) => {
-      if (!this.keys.has(e.code)) this.pressed.add(e.code);
+      gesture();
+      if (!this.keys.has(e.code)) for (const [a, ks] of Object.entries(KEYS)) if (ks.includes(e.code)) this.hits.add(a as Action);
       this.keys.add(e.code);
-      if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+      if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'F3') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
-
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     target.addEventListener('pointerdown', (e) => {
+      gesture();
       if (e.pointerType === 'touch') {
-        if (!this.touchMove && e.clientX < window.innerWidth / 2) {
-          this.touchMove = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
-        } else {
-          this.dragX = e.clientX;
-        }
-      } else if (e.button === 2 || e.button === 1) {
-        this.dragX = e.clientX;
-      }
+        if (!this.touchMove && e.clientX < window.innerWidth / 2) this.touchMove = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+        else this.dragX = e.clientX;
+      } else if (e.button === 0) this.hits.add('attack');
+      else if (e.button === 2 || e.button === 1) this.dragX = e.clientX;
       target.setPointerCapture(e.pointerId);
     });
     target.addEventListener('pointermove', (e) => {
@@ -50,20 +65,37 @@ export class Input {
     target.addEventListener(
       'wheel',
       (e) => {
-        this.zoomDelta += Math.sign(e.deltaY) * -1;
+        this.zoomDelta -= Math.sign(e.deltaY);
         e.preventDefault();
       },
       { passive: false },
     );
   }
 
+  /** On-screen touch buttons call this. */
+  trigger(a: Action): void {
+    this.onGesture?.();
+    this.onGesture = null;
+    this.hits.add(a);
+  }
+
   down(code: string): boolean {
     return this.keys.has(code);
   }
 
-  /** True only on the frame the key went down. */
-  hit(code: string): boolean {
-    return this.pressed.has(code);
+  hit(a: Action): boolean {
+    return this.hits.has(a);
+  }
+
+  /** Polls the gamepad; call once per frame before reading actions. */
+  poll(): void {
+    const pad = navigator.getGamepads?.()[0];
+    if (!pad) return;
+    for (const [a, b] of Object.entries(PAD)) {
+      const now = !!pad.buttons[b!]?.pressed;
+      if (now && !this.padPrev[b!]) this.hits.add(a as Action);
+      this.padPrev[b!] = now;
+    }
   }
 
   /** Movement intent in screen space: x right, y down, length ≤ 1. */
@@ -75,12 +107,9 @@ export class Input {
     if (this.down('KeyW') || this.down('ArrowUp')) y -= 1;
     if (this.down('KeyS') || this.down('ArrowDown')) y += 1;
     const pad = navigator.getGamepads?.()[0];
-    if (pad) {
-      const [ax, ay] = [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
-      if (Math.hypot(ax, ay) > 0.2) {
-        x += ax;
-        y += ay;
-      }
+    if (pad && Math.hypot(pad.axes[0] ?? 0, pad.axes[1] ?? 0) > 0.2) {
+      x += pad.axes[0];
+      y += pad.axes[1];
     }
     if (this.touchMove) {
       const dx = (this.touchMove.x - this.touchMove.x0) / 50;
@@ -94,7 +123,10 @@ export class Input {
     return len > 1 ? [x / len, y / len] : [x, y];
   }
 
-  /** Continuous camera rotation intent (-1..1). */
+  running(): boolean {
+    return this.down('ShiftLeft') || this.down('ShiftRight');
+  }
+
   rotate(): number {
     let r = 0;
     if (this.down('KeyQ')) r -= 1;
@@ -105,7 +137,7 @@ export class Input {
   }
 
   endFrame(): void {
-    this.pressed.clear();
+    this.hits.clear();
     this.rotateDelta = 0;
     this.zoomDelta = 0;
   }

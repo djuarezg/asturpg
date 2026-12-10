@@ -135,3 +135,201 @@ body {
 [hidden] {
   display: none !important;
 }
+
+.hud-vitals,
+.hud-mini,
+.hud-map {
+  background: var(--panel);
+  border: 1px solid rgba(217, 169, 58, 0.5);
+  border-radius: 3px;
+}
+
+.hud-vitals {
+  padding: 6px 9px 8px;
+  min-width: 190px;
+}
+
+.hud-name strong {
+  color: var(--gold);
+  letter-spacing: 0.05em;
+}
+
+.hud-level {
+  float: right;
+  opacity: 0.85;
+}
+
+.bar {
+  position: relative;
+  height: 12px;
+  margin-top: 5px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  transition: width 0.2s;
+}
+
+.bar.hp i {
+  background: linear-gradient(#e2574c, #a52a2a);
+}
+
+.bar.hp b {
+  position: absolute;
+  inset: 0;
+  font-size: 10px;
+  line-height: 11px;
+  text-align: center;
+  font-weight: normal;
+  text-shadow: 0 1px 0 #000;
+}
+
+.bar.xp {
+  height: 5px;
+}
+
+.bar.xp i {
+  background: #7fc4e8;
+}
+
+.hud-coins {
+  margin-top: 5px;
+  color: #f2cc4f;
+}
+
+.hud-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.hud-mini {
+  width: 150px;
+  height: 150px;
+  image-rendering: pixelated;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hud-stats {
+  top: 110px;
+}
+
+.hud-place,
+.hud-toast {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-shadow: 0 2px 0 #000, 0 0 12px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  white-space: nowrap;
+}
+
+.hud-place {
+  top: 18%;
+}
+
+.hud-toast {
+  top: 30%;
+  color: var(--gold);
+  font-size: 18px;
+}
+
+.show {
+  animation: banner 3.5s ease forwards;
+}
+
+@keyframes banner {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.hud-floats .float {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-weight: bold;
+  font-size: 15px;
+  text-shadow: 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000;
+  animation: rise 0.9s ease-out forwards;
+}
+
+.float.dmg { color: #fff; }
+.float.hurt { color: #ff6b5b; }
+.float.xp { color: #9fd8ff; font-size: 12px; }
+
+@keyframes rise {
+  0% { opacity: 1; margin-top: 0; }
+  100% { opacity: 0; margin-top: -34px; }
+}
+
+.hud-map {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px;
+  pointer-events: auto;
+  text-align: center;
+}
+
+.hud-map-title {
+  color: var(--gold);
+  margin-bottom: 6px;
+}
+
+.hud-map canvas {
+  display: block;
+}
+
+.hud-map small,
+.hud-credit {
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.hud-credit {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+}
+
+.hud-help.fade {
+  transition: opacity 2s;
+  opacity: 0;
+}
+
+.hud-buttons {
+  position: absolute;
+  right: 16px;
+  bottom: 40px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  pointer-events: auto;
+}
+
+.hud-buttons button {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 2px solid var(--gold);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.hud-buttons button.big {
+  width: 84px;
+  height: 84px;
+  font-size: 13px;
+}

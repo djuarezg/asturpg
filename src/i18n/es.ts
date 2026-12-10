@@ -1,28 +1,43 @@
 // Spanish is the primary language. Other languages copy these keys.
 export const es = {
   title: 'AsturPG',
-  subtitle: 'Prueba técnica · Plaza de Xixón',
+  subtitle: 'Xixón',
   loading: 'Cargando el mundo…',
+  loadingArt: 'Tallando vóxeles…',
+  loadingMap: 'Desplegando el mapa de Xixón…',
   noWebgl: 'Tu navegador no soporta WebGL2. Prueba con una versión reciente de Firefox, Chrome o Safari.',
+  loadError: 'No se pudo cargar el mundo.',
   controls:
-    'WASD / flechas: moverse · Q / E o clic derecho: girar la cámara · Rueda: zoom · Espacio: hablar · F3: estadísticas',
-  controlsTouch: 'Arrastra a la izquierda para moverte · Arrastra a la derecha para girar la cámara',
-  talk: 'Espacio: hablar',
-  close: 'Espacio: cerrar',
+    'WASD: moverse · Mayús: correr · J / clic: atacar · Espacio: rodar · F: hablar · Q / E: girar cámara · M: mapa · Rueda: zoom',
+  controlsTouch: 'Arrastra a la izquierda para moverte · Botones: atacar, rodar, hablar',
+  talk: 'F: hablar',
+  close: 'F: cerrar',
   time: 'Hora',
+  level: 'Nv.',
   fps: 'FPS',
   slices: 'Capas',
   resolution: 'Resolución',
-  attribution: 'Arte y código: AsturPG',
-
-  npc_pescadera_name: 'Xuaca, la pescadera',
-  npc_pescadera_line:
-    '¡Bienvenido a Xixón, guaje! Dicen que las tormentas del Nuberu bajan del cerro de Santa Catalina… Yo que tú no subiría de noche.',
-  npc_labrador_name: 'Pin, el labrador',
-  npc_labrador_line:
-    'La sidra de este año saldrá buena: los manzanos del este están cargados. Si ves un trasgu en el llagar, ni caso… o igual sí.',
-  npc_vendedora_name: 'Maruxa, la vendedora',
-  npc_vendedora_line: 'Manzanas, sardinas, pan de escanda… El mercado abre cuando suena el reloj de la torre.',
+  levelUp: '¡Subes de nivel! Nivel',
+  youFell: 'Has caído… Despiertas en la Plaza Mayor.',
+  villagerM: 'Paisano',
+  villagerF: 'Paisana',
+  mapTitle: 'Mapa de Xixón',
+  attribution: 'Mapa © colaboradores de OpenStreetMap (ODbL)',
+  btnAttack: 'Atacar',
+  btnRoll: 'Rodar',
+  btnTalk: 'Hablar',
+  villager: [
+    '¡Ay, guaje! Ten cuidado por los parques, que andan los trasgos sueltos y se llevan todo lo que brilla.',
+    'Dicen que en el Cerro de Santa Catalina se esconden bandidos. Yo no subiría sin espada.',
+    'La sidra de este año saldrá buena: los manzanos de La Guía están cargados.',
+    'Los lobos bajan del monte cuando cae la niebla. Si oyes aullidos, corre hacia la playa.',
+    'El reloj de la torre de Cimavilla nunca se atrasa. Bueno, casi nunca.',
+    '¿Vienes de lejos? Prueba la fabada en cualquier chigre, y luego me cuentas.',
+    'Por San Lorenzo pasea todo Xixón cuando sale el sol. Y cuando no sale, también.',
+    'Los jabalís del bosque son tozudos: si embisten, apártate rodando.',
+    'Mi güelu decía que el Nuberu trae las tormentas desde el mar. Yo solo sé que se me mojó la ropa.',
+    'En el puerto venden sardinas frescas cada mañana. ¡Huele a mar hasta la Plaza Mayor!',
+  ],
 };
 
 export type Strings = typeof es;

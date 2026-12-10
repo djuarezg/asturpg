@@ -123,7 +123,7 @@ Data sources (all open, attribution required):
 Steps (`tools/mapgen/`):
 1. **Extract** the bounding box (MVP covers Cimavilla and Centro, about 1.5×1 km; the full
    urban core is about 8×5 km; the municipality comes later).
-2. **Project** to UTM 30N (EPSG:25830) and rasterise onto the tile grid. **Scale: about 3 m per
+2. **Project** to UTM 30N (EPSG:25830) and rasterise onto the tile grid. **Scale: 4 m per
    tile** to start; it's configurable, because RPG maps always compress space.
 3. **Classify** into layers: sea and coastline, beach, river, park/grass, forest, farmland,
    roads by class, walls, building footprints with levels, and points of interest.
@@ -213,18 +213,32 @@ asturpg/
 
 1. **Combat:** real-time action.
 2. **Art:** 32 px tiles. Claude makes all the art, as voxel models generated in code.
-3. **Map scale:** about 3 m per tile, so one voxel is roughly 9.4 cm. Characters are drawn
-   slightly larger than true scale so they stay readable.
+3. **Map scale:** 4 m per tile (changed from 3 m once the real map went in), so one voxel is
+   12.5 cm and central Gijón fits in about 930×630 tiles. Characters are about 40 voxels tall,
+   bigger than true scale so they stay readable; streets are widened to match.
 4. **Language:** Spanish first, behind a small i18n layer so English and Asturian can follow.
-5. **Repo:** `djuarezg/asturpg` (public), deployed to GitHub Pages by GitHub Actions.
+5. **Repo:** `djuarezg/asturpg`, private, deployed to GitHub Pages by GitHub Actions.
+6. **Art direction:** stylized RPG look with detailed characters, buildings and props, and
+   several tree species. Every push gets a devlog entry with screenshots (`devlog/`).
 
 ## 12. Progress
 
 - **M0 done:** Vite + TypeScript scaffold, unit tests, and the Pages workflow.
-- **M1 in progress:** the sprite stacking renderer works. Depth-correct ordering with no
-  CPU sort, free camera rotation, a pixel-locked low-resolution framebuffer, a day/night
-  tint with emissive torches, and crack-free ground. The voxel art set covers Asturian
-  houses with corredores, a clock tower, a hórreo, chestnut and apple trees, boats, a well,
-  market stalls, barrels, the hero and villagers. A test plaza has collision and talkable NPCs.
-  Still to do: measure the 50k-slice budget on a real phone (`?stress=N`), and add chunk
-  culling and slice LOD.
+- **M1 done:** the sprite stacking renderer. Depth-correct ordering without a CPU sort, free
+  camera rotation, a pixel-locked low-resolution framebuffer, day/night grading and
+  crack-free ground.
+- **M2 done (first pass):** the real Gijón map. `tools/mapgen` turns an OpenStreetMap extract
+  into a tile grid with ground types, about 6,000 building footprints, 4,000 trees, props,
+  enemy spawns and place names. Buildings are assembled at runtime from modular wall, corner
+  and roof pieces, so any footprint works. The world streams in 16×16-tile chunks.
+- **Renderer v2:** a layered RG8 atlas with cropped slices, palette rows for recolouring,
+  emissive and night-window flags, a water shimmer, outlines and an x-ray silhouette for the
+  hero behind buildings.
+- **Art pass:** nine tree species, hydrangeas, ferns, rocks, stylized rigged characters
+  (hero, villagers, bandit, trasgu, wolf, boar) with baked animation frames.
+- **M3 started:** real-time combat with attack, dodge roll with i-frames, knockback, hit stop,
+  screen shake, damage numbers, XP and levels, coin and heart drops. Four enemy types with
+  wander, chase, telegraphed wind-up and strike states. Wandering villagers to talk to,
+  a minimap and a full map view, touch buttons and synthesised sound effects.
+- **Next:** quests and the story, inventory and shops, terrain height (Cerro de Santa
+  Catalina, the hills to the south), interiors, and a performance check on real phones.
