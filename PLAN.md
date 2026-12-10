@@ -219,7 +219,7 @@ asturpg/
 4. **Language:** Spanish first, behind a small i18n layer so English and Asturian can follow.
 5. **Repo:** `djuarezg/asturpg`, private, deployed to GitHub Pages by GitHub Actions.
 6. **Art direction:** stylized RPG look with detailed characters, buildings and props, and
-   several tree species. Every push gets a devlog entry with screenshots (`devlog/`).
+   several tree species. Characters are rounded and "realistic but cute", never cubic. Every push gets a devlog entry with screenshots (`devlog/`).
 
 ## 12. Progress
 
@@ -240,5 +240,10 @@ asturpg/
   screen shake, damage numbers, XP and levels, coin and heart drops. Four enemy types with
   wander, chase, telegraphed wind-up and strike states. Wandering villagers to talk to,
   a minimap and a full map view, touch buttons and synthesised sound effects.
+- **Character redesign:** characters are no longer cubic. They are built from ellipsoids and
+  tapered capsules, with knees and elbows, big expressive eyes and real hair. The style is
+  "realistic but cute", about 3.5 heads tall. The trasgu, wolf and boar got the same treatment.
+- **Handover:** HANDOVER.md holds the current state and how to continue in a new session.
+  It is kept current with every push.
 - **Next:** quests and the story, inventory and shops, terrain height (Cerro de Santa
   Catalina, the hills to the south), interiors, and a performance check on real phones.
